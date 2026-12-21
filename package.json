@@ -2,24 +2,21 @@
   "name": "sesaw-telegram-bot",
   "version": "0.1.0",
   "private": true,
-  "description": "SESAW Telegram bot",
+  "description": "SESAW Telegram bot hosted on Cloudflare Workers",
   "type": "module",
-  "engines": {
-    "node": ">=22"
-  },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
+    "dev": "wrangler dev",
+    "build": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "dotenv": "^16.4.7",
     "grammy": "^1.35.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261221.0",
     "@types/node": "^22.13.4",
-    "tsx": "^4.19.3",
-    "typescript": "^5.7.3"
+    "typescript": "^5.7.3",
+    "wrangler": "^4.102.0"
   }
 }
