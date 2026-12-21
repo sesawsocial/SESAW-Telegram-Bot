@@ -1,0 +1,5 @@
+# Copiare questo file in .dev.vars solo per eventuali test locali.
+# Non inserire mai valori reali in GitHub.
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+WEBHOOK_SETUP_KEY=
