@@ -1,50 +1,50 @@
 # SESAW Telegram Bot
 
-Telegram ufficiale SESAW - servizi e informazioni per l'Emilia-Romagna.
-
-Questo repository contiene il progetto autonomo del bot Telegram SESAW.
+Bot Telegram SESAW, ospitato su Cloudflare Workers.
 
 ## Stato del progetto
 
-Fase iniziale: struttura tecnica creata. Il bot non è ancora collegato a Telegram e non invia notifiche.
+Struttura iniziale pronta per Cloudflare Workers. Il bot risponde ai comandi di avvio e aiuto; le funzioni di consultazione e le notifiche non sono ancora state implementate.
 
-## Obiettivi
+## Architettura
 
-- Consultare viabilità, meteo, eventi e interventi SESAW.
-- Leggere i dati dai JSON pubblici del sito, evitando richieste Supabase per ogni utente.
-- Gestire preferenze Telegram indipendenti da quelle del sito.
-- Riutilizzare, quando disponibili, le mappe generate dal progetto SESAW-Maps.
-- Mantenere token e credenziali fuori dal repository.
+- Cloudflare Workers esegue il bot online.
+- Telegram invia gli aggiornamenti al Worker tramite webhook.
+- grammY gestisce i comandi Telegram.
+- I dati SESAW saranno letti dai JSON pubblici già esistenti, senza interrogazioni Supabase per ogni utente.
+- Le preferenze Telegram saranno indipendenti da quelle del sito.
+- Il progetto potrà esporre in futuro servizi riutilizzabili dalla pagina web SESAW dedicata a notizie e immagini; quella parte sarà progettata separatamente.
 
-## Requisiti
+## Distribuzione
 
-- Node.js 22 o superiore
-- npm
+Il progetto usa Wrangler e il file `wrangler.jsonc`. Può essere distribuito da Cloudflare Workers Builds collegando questo repository GitHub, oppure con Wrangler da un ambiente di sviluppo.
 
-## Avvio in sviluppo
+### Segreti richiesti sul Worker
 
-1. Copiare `.env.example` in `.env`.
-2. Inserire in `.env` il token ottenuto da BotFather.
-3. Installare le dipendenze con `npm install`.
-4. Avviare il controllo TypeScript con `npm run typecheck`.
+Configurare in Cloudflare, come **Secret** e non come variabili in chiaro:
 
-In questa fase non è ancora configurato l'avvio del bot Telegram: non viene aperta alcuna connessione e non parte alcun polling o webhook.
+- `TELEGRAM_BOT_TOKEN`: token ricevuto da BotFather.
+- `TELEGRAM_WEBHOOK_SECRET`: stringa casuale composta da caratteri alfanumerici, trattini o underscore.
+- `WEBHOOK_SETUP_KEY`: chiave amministrativa casuale, diversa dal token Telegram.
 
-## Comandi previsti
+Non inserire mai i valori reali in GitHub.
+
+### Endpoint
+
+- `GET /health`: controllo di disponibilità.
+- `POST /telegram/webhook`: riceve gli aggiornamenti Telegram e verifica il secret token.
+- `POST /admin/register-webhook`: registra il webhook su Telegram; richiede l'header `Authorization: Bearer <WEBHOOK_SETUP_KEY>`.
+
+## Comandi iniziali
 
 - `/start`
-- `/comuni`
-- `/meteo`
-- `/viabilita`
-- `/eventi`
-- `/interventi`
-- `/impostazioni`
+- `/help`
 - `/stop`
 
-## Documentazione
+## Dati SESAW
 
-Vedi [docs/ARCHITETTURA.md](docs/ARCHITETTURA.md) per i principi, le decisioni aperte e le fasi di sviluppo.
+Il bot dovrà leggere il manifest e i JSON già pubblicati da SESAW. Prima di implementare i lettori verranno verificati gli URL e gli schemi reali dei file pubblicati.
 
 ## Sicurezza
 
-Non inserire mai il token Telegram o altre credenziali nei file versionati. Il file `.env` è escluso da Git.
+I segreti sono conservati nelle impostazioni Cloudflare del Worker. Non pubblicare token, chiavi o file locali con credenziali.
