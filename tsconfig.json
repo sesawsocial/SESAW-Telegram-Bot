@@ -7,9 +7,6 @@
       "ES2022",
       "DOM"
     ],
-    "types": [
-      "@cloudflare/workers-types"
-    ],
     "rootDir": "src",
     "strict": true,
     "esModuleInterop": true,
