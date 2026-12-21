@@ -6,12 +6,5 @@
   "workers_dev": true,
   "observability": {
     "enabled": true
-  },
-  "secrets": {
-    "required": [
-      "TELEGRAM_BOT_TOKEN",
-      "TELEGRAM_WEBHOOK_SECRET",
-      "WEBHOOK_SETUP_KEY"
-    ]
   }
 }
