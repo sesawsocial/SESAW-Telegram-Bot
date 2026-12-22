@@ -318,7 +318,7 @@ function createBot(token: string) {
   bot.command("chiusure", async (ctx) => {
     try {
       const argument=String(ctx.match??"").trim();
-      const pageMatch=argument.match(/^\\d+$/);
+      const pageMatch=argument.match(/^\d+$/);
       if(/^vicino a me$/i.test(argument)) {
         if(ctx.chat.type!=="private") {
           await ctx.reply("Per condividere la posizione, apri una chat privata con SESAW e ripeti /chiusure vicino a me.");
@@ -369,7 +369,7 @@ function createBot(token: string) {
     }
   });
 
-  bot.callbackQuery(/^page:(\\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
+  bot.callbackQuery(/^page:(\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
       const data=await getPublicTrafficData();
@@ -381,7 +381,7 @@ function createBot(token: string) {
     }
   });
 
-  bot.callbackQuery(/^detail:(\\d+):(\\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
+  bot.callbackQuery(/^detail:(\d+):(\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
       const id=Number.parseInt(ctx.match[1],10);
@@ -401,7 +401,7 @@ function createBot(token: string) {
     }
   });
 
-  bot.callbackQuery(/^back:(\\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
+  bot.callbackQuery(/^back:(\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
       const data=await getPublicTrafficData();
