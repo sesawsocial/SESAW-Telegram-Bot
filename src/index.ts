@@ -369,7 +369,7 @@ function createBot(token: string) {
     }
   });
 
-  bot.callbackQuery(/^page:(\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
+  bot.callbackQuery(/^page:(\d+)(?::(.+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
       const data=await getPublicTrafficData();
@@ -381,7 +381,7 @@ function createBot(token: string) {
     }
   });
 
-  bot.callbackQuery(/^detail:(\d+):(\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
+  bot.callbackQuery(/^detail:(\d+):(\d+)(?::(.+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
       const id=Number.parseInt(ctx.match[1],10);
@@ -401,7 +401,7 @@ function createBot(token: string) {
     }
   });
 
-  bot.callbackQuery(/^back:(\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
+  bot.callbackQuery(/^back:(\d+)(?::(.+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
       const data=await getPublicTrafficData();
