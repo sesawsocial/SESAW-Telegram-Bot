@@ -1,4 +1,4 @@
-import { Bot, webhookCallback } from "grammy";
+import { Bot, InlineKeyboard, webhookCallback } from "grammy";
 
 interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -176,28 +176,95 @@ function getActiveClosures(data: TrafficDocument, now = Date.now()): TrafficInci
     );
 }
 
-function formatClosure(incident: TrafficIncident, index: number): string {
+function getClosurePlace(incident: TrafficIncident): string {
   const municipality = incident.municipality_name?.trim();
   const province = incident.province_code?.trim().toUpperCase();
-  const place = municipality
+  return municipality
     ? `${municipality}${province ? ` (${province})` : ""}`
     : province || "Emilia-Romagna";
+}
+
+function getClosureDescription(incident: TrafficIncident): string {
+  return incident.localized_description ||
+    incident.event_description ||
+    "Chiusura stradale";
+}
+
+function formatClosure(incident: TrafficIncident, index: number): string {
   const roads = incident.road_numbers?.filter(Boolean).join(", ");
   const route = [incident.location_from, incident.location_to]
     .filter(Boolean)
     .join(" → ");
-  const description =
-    incident.localized_description ||
-    incident.event_description ||
-    "Chiusura stradale";
 
   return [
-    `${index}. ${description}`,
-    `📍 ${place}`,
+    `${index}. ${getClosureDescription(incident)}`,
+    `📍 ${getClosurePlace(incident)}`,
     roads ? `🛣 ${roads}` : null,
     route ? `Tratto: ${route}` : null,
     `Inizio: ${formatItalianDate(incident.start_time)}`
   ].filter(Boolean).join("\n");
+}
+
+function formatClosureDetails(incident: TrafficIncident): string {
+  const roads = incident.road_numbers?.filter(Boolean).join(", ");
+  const route = [incident.location_from, incident.location_to]
+    .filter(Boolean)
+    .join(" → ");
+  const description = getClosureDescription(incident);
+  const originalDescription = incident.event_description &&
+    incident.event_description !== description
+      ? incident.event_description
+      : null;
+
+  return [
+    `⛔ ${description}`,
+    "",
+    `📍 Comune: ${getClosurePlace(incident)}`,
+    roads ? `🛣 Strada: ${roads}` : null,
+    route ? `📌 Tratto: ${route}` : null,
+    originalDescription ? `Descrizione originale: ${originalDescription}` : null,
+    `🕒 Inizio: ${formatItalianDate(incident.start_time)}`,
+    incident.end_time ? `🏁 Fine prevista: ${formatItalianDate(incident.end_time)}` : "🏁 Fine prevista: non indicata",
+    incident.source ? `Fonte: ${incident.source}` : null,
+    `ID segnalazione SESAW: ${incident.id}`,
+    "",
+    "Informazioni automatiche: verificare sempre la segnaletica e le comunicazioni degli enti competenti."
+  ].filter((line) => line !== null).join("\n");
+}
+
+function buildClosureList(data: TrafficDocument, page: number): {
+  text: string;
+  keyboard: InlineKeyboard;
+} {
+  const closures = getActiveClosures(data);
+  const totalPages = Math.max(1, Math.ceil(closures.length / RESULTS_PER_PAGE));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const startIndex = (safePage - 1) * RESULTS_PER_PAGE;
+  const pageItems = closures.slice(startIndex, startIndex + RESULTS_PER_PAGE);
+
+  const keyboard = new InlineKeyboard();
+  pageItems.forEach((incident, index) => {
+    const label = `${startIndex + index + 1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
+    keyboard.text(label.slice(0, 60), `detail:${incident.id}:${safePage}`).row();
+  });
+
+  if (safePage > 1) keyboard.text("← Precedente", `page:${safePage - 1}`);
+  if (safePage < totalPages) keyboard.text("Successiva →", `page:${safePage + 1}`);
+
+  const heading =
+    `⛔ CHIUSURE STRADALI — EMILIA-ROMAGNA\n` +
+    `Segnalazioni attive: ${closures.length}\n` +
+    `Pagina ${safePage}/${totalPages}\n\n`;
+  const body = pageItems
+    .map((incident, index) => formatClosure(incident, startIndex + index + 1))
+    .join("\n\n");
+  const footer =
+    `\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n` +
+    (safePage < totalPages
+      ? "Seleziona una segnalazione oppure passa alla pagina successiva."
+      : "Seleziona una segnalazione per aprire i dettagli.");
+
+  return { text: closures.length ? heading + body + footer : "Al momento non risultano chiusure stradali attive e verificabili in Emilia-Romagna.", keyboard };
 }
 
 function createBot(token: string) {
@@ -225,46 +292,65 @@ function createBot(token: string) {
   bot.command("chiusure", async (ctx) => {
     try {
       const data = await getPublicTrafficData();
-      const closures = getActiveClosures(data);
-      if (closures.length === 0) {
-        await ctx.reply(
-          "Al momento non risultano chiusure stradali attive e verificabili in Emilia-Romagna."
-        );
-        return;
-      }
-
       const requestedPage = Number.parseInt(String(ctx.match ?? "").trim(), 10);
-      const totalPages = Math.ceil(closures.length / RESULTS_PER_PAGE);
       const page = Number.isFinite(requestedPage) && requestedPage > 0
         ? requestedPage
         : 1;
-
-      if (page > totalPages) {
-        await ctx.reply(`La pagina richiesta non esiste. Le pagine disponibili sono ${totalPages}. Usa /chiusure per ricominciare.`);
-        return;
-      }
-
-      const startIndex = (page - 1) * RESULTS_PER_PAGE;
-      const pageItems = closures.slice(startIndex, startIndex + RESULTS_PER_PAGE);
-      const heading =
-        `⛔ CHIUSURE STRADALI — EMILIA-ROMAGNA\n` +
-        `Segnalazioni attive: ${closures.length}\n` +
-        `Pagina ${page}/${totalPages}\n\n`;
-      const body = pageItems
-        .map((incident, index) => formatClosure(incident, startIndex + index + 1))
-        .join("\n\n");
-      const footer =
-        `\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n` +
-        (page < totalPages
-          ? `Per continuare: /chiusure ${page + 1}`
-          : "Fine elenco. I dati mostrati sono quelli attualmente presenti nel JSON pubblico SESAW.");
-
-      await ctx.reply(heading + body + footer);
+      const result = buildClosureList(data, page);
+      await ctx.reply(result.text, { reply_markup: result.keyboard });
     } catch (error) {
       console.error("Errore consultazione chiusure SESAW:", error);
       await ctx.reply(
         "Non riesco a leggere in questo momento i dati pubblici della viabilità SESAW. Riprova tra qualche minuto."
       );
+    }
+  });
+
+  bot.callbackQuery(/^page:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    try {
+      const data = await getPublicTrafficData();
+      const page = Number.parseInt(ctx.match[1], 10);
+      const result = buildClosureList(data, page);
+      await ctx.editMessageText(result.text, { reply_markup: result.keyboard });
+    } catch (error) {
+      console.error("Errore cambio pagina chiusure SESAW:", error);
+      await ctx.reply("Non riesco ad aggiornare l'elenco. Riprova con /chiusure.");
+    }
+  });
+
+  bot.callbackQuery(/^detail:(\d+):(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    try {
+      const id = Number.parseInt(ctx.match[1], 10);
+      const page = Number.parseInt(ctx.match[2], 10);
+      const data = await getPublicTrafficData();
+      const incident = getActiveClosures(data).find((item) => item.id === id);
+
+      if (!incident) {
+        await ctx.reply("Questa segnalazione non risulta più attiva. Aggiorna l'elenco con /chiusure.");
+        return;
+      }
+
+      await ctx.reply(formatClosureDetails(incident), {
+        reply_markup: new InlineKeyboard().text("← Torna all'elenco", `back:${page}`)
+      });
+    } catch (error) {
+      console.error("Errore apertura dettaglio chiusura SESAW:", error);
+      await ctx.reply("Non riesco a recuperare i dettagli della segnalazione. Riprova.");
+    }
+  });
+
+  bot.callbackQuery(/^back:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    try {
+      const data = await getPublicTrafficData();
+      const page = Number.parseInt(ctx.match[1], 10);
+      const result = buildClosureList(data, page);
+      await ctx.editMessageText(result.text, { reply_markup: result.keyboard });
+    } catch (error) {
+      console.error("Errore ritorno all'elenco chiusure SESAW:", error);
+      await ctx.reply("Non riesco ad aggiornare l'elenco. Riprova con /chiusure.");
     }
   });
 
@@ -322,7 +408,7 @@ export default {
           body: JSON.stringify({
             url: webhookUrl,
             secret_token: env.TELEGRAM_WEBHOOK_SECRET,
-            allowed_updates: ["message"]
+            allowed_updates: ["message", "callback_query"]
           })
         }
       );
