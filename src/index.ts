@@ -50,6 +50,15 @@ export default {
       });
     }
 
+    // Diagnostica temporanea: mostra solo la presenza dei segreti, mai i loro valori.
+    if (url.pathname === "/health/config" && request.method === "GET") {
+      return Response.json({
+        botToken: Boolean(env.TELEGRAM_BOT_TOKEN),
+        webhookSecret: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+        setupKey: Boolean(env.WEBHOOK_SETUP_KEY)
+      });
+    }
+
     if (url.pathname === "/admin/register-webhook" && request.method === "POST") {
       if (
         !env.WEBHOOK_SETUP_KEY ||
