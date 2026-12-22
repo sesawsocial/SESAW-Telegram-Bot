@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
-import { findMunicipalityAtCoordinates, getAdjacentMunicipalities, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode } from "./territory";
+import { findMunicipalityAtCoordinates, getAdjacentMunicipalities, getMunicipalitiesInUnion, getUnionNameByIndex, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode, resolveUnion } from "./territory";
 
 interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -236,7 +236,7 @@ function formatClosureDetails(incident: TrafficIncident): string {
 type ClosureScope =
   | { kind: "all" }
   | { kind: "province"; code: string; label: string }
-  | { kind: "municipality"; municipality: string; includeNeighbors: boolean };
+  | { kind: "municipality"; municipality: string; includeNeighbors: boolean }\n  | { kind: "union"; unionIndex: number };
 const PROVINCE_LABELS: Record<string, string> = {
   BO:"Bologna",FE:"Ferrara",FC:"Forlì-Cesena",MO:"Modena",PR:"Parma",PC:"Piacenza",RA:"Ravenna",RE:"Reggio Emilia",RN:"Rimini"
 };
@@ -248,7 +248,7 @@ function encodeScope(scope: ClosureScope): string {
 function decodeScope(key:string|undefined):ClosureScope {
   if(!key||key==="a") return {kind:"all"};
   if(key.startsWith("p-")) { const code=key.slice(2).toUpperCase(); return {kind:"province",code,label:PROVINCE_LABELS[code]??code}; }
-  if(key.startsWith("m-")||key.startsWith("n-")) {
+  if(key.startsWith("u-")) { const index=Number.parseInt(key.slice(2),10); return Number.isInteger(index)&&index>=0?{kind:"union",unionIndex:index}:{kind:"all"}; }\n  if(key.startsWith("m-")||key.startsWith("n-")) {
     try { return {kind:"municipality",municipality:decodeURIComponent(key.slice(2)),includeNeighbors:key.startsWith("n-")}; }
     catch { return {kind:"all"}; }
   }
@@ -261,7 +261,7 @@ async function filterClosuresByScope(closures:TrafficIncident[],scope:ClosureSco
   if(scope.includeNeighbors) for(const n of await getAdjacentMunicipalities(scope.municipality)) allowed.add(normalizeMunicipalityName(n));
   return closures.filter(x=>Boolean(x.municipality_name)&&allowed.has(normalizeMunicipalityName(x.municipality_name as string)));
 }
-function scopeHeading(scope:ClosureScope):string {
+async function scopeHeading(scope:ClosureScope):Promise<string> {\n  if(scope.kind==="union") return `UNIONE ${(await getUnionNameByIndex(scope.unionIndex)??"DI COMUNI").toLocaleUpperCase("it")}`;
   if(scope.kind==="province") return `PROVINCIA DI ${scope.label.toLocaleUpperCase("it")}`;
   if(scope.kind==="municipality") return scope.includeNeighbors
     ? `COMUNE DI ${scope.municipality.toLocaleUpperCase("it")} E COMUNI CONFINANTI`
@@ -283,7 +283,7 @@ async function buildClosureList(data:TrafficDocument,page:number,scopeKey="a"):P
   });
   if(safePage>1) keyboard.text("← Precedente",`page:${safePage-1}:${scopeKey}`);
   if(safePage<totalPages) keyboard.text("Successiva →",`page:${safePage+1}:${scopeKey}`);
-  const heading=`⛔ CHIUSURE STRADALI — ${scopeHeading(scope)}\nSegnalazioni attive: ${closures.length}\nPagina ${safePage}/${totalPages}\n\n`;
+  const heading=`⛔ CHIUSURE STRADALI — ${await scopeHeading(scope)}\nSegnalazioni attive: ${closures.length}\nPagina ${safePage}/${totalPages}\n\n`;
   const body=pageItems.map((incident,index)=>formatClosure(incident,startIndex+index+1)).join("\n\n");
   const footer=`\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n`+
     (safePage<totalPages?"Seleziona una segnalazione oppure passa alla pagina successiva.":"Seleziona una segnalazione per aprire i dettagli.");
@@ -308,7 +308,7 @@ function createBot(token: string) {
       "/help – Mostra i comandi disponibili\n" +
       "/chiusure – Tutta Emilia-Romagna\n" +
       "/chiusure Provincia Modena – Filtra per provincia\n" +
-      "/chiusure Vignola – Filtra per comune\n" +
+      "/chiusure Vignola – Filtra per comune\n" +\n      "/chiusure Unione Terre di Castelli – Filtra per Unione di Comuni\n" +
       "/chiusure vicino a me – Posizione e comuni confinanti\n" +
       "/chiusure 2 – Mostra la pagina successiva\n" +
       "/stop – Gestione notifiche"
@@ -394,7 +394,7 @@ function createBot(token: string) {
         await ctx.reply("Questa segnalazione non risulta più attiva nell'area selezionata. Aggiorna l'elenco con /chiusure.");
         return;
       }
-      await ctx.reply(formatClosureDetails(incident),{reply_markup:new InlineKeyboard().text("← Torna all'elenco",`back:${page}:${scopeKey}`)});
+      await ctx.editMessageText(formatClosureDetails(incident),{reply_markup:new InlineKeyboard().text("← Torna all'elenco",`back:${page}:${scopeKey}`)});
     } catch(error) {
       console.error("Errore apertura dettaglio chiusura SESAW:",error);
       await ctx.reply("Non riesco a recuperare i dettagli della segnalazione. Riprova.");
