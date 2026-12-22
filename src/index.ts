@@ -6,13 +6,207 @@ interface Env {
   WEBHOOK_SETUP_KEY: string;
 }
 
+interface TrafficIncident {
+  id: number;
+  external_id?: string | null;
+  source?: string | null;
+  event_code?: number | null;
+  event_description?: string | null;
+  localized_description?: string | null;
+  time_validity?: string | null;
+  is_historical?: boolean | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  location_from?: string | null;
+  location_to?: string | null;
+  road_numbers?: string[] | null;
+  municipality_name?: string | null;
+  province_code?: string | null;
+}
+
+interface TrafficDocument {
+  generated_at?: string;
+  content_hash?: string;
+  incidents: TrafficIncident[];
+}
+
+interface PublicManifest {
+  files?: {
+    viabilita?: {
+      path?: string;
+      sha256?: string;
+      updated_at?: string;
+    };
+  };
+}
+
+const PUBLIC_DATA_BASE_URL = "https://sesaw-dati-pubblici.pages.dev";
+const EMILIA_ROMAGNA_PROVINCES = new Set([
+  "BO", "FE", "FC", "MO", "PR", "PC", "RA", "RE", "RN"
+]);
+const TRAFFIC_CACHE_TTL_MS = 2 * 60 * 1000;
+const RESULTS_PER_PAGE = 8;
+
+let trafficCache: { data: TrafficDocument; expiresAt: number } | null = null;
+let trafficLoadPromise: Promise<TrafficDocument> | null = null;
+
+async function fetchJson<T>(url: string): Promise<T> {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) {
+    throw new Error(`Errore lettura dati pubblici: HTTP ${response.status}`);
+  }
+  return await response.json() as T;
+}
+
+async function getPublicTrafficData(): Promise<TrafficDocument> {
+  if (trafficCache && trafficCache.expiresAt > Date.now()) {
+    return trafficCache.data;
+  }
+  if (trafficLoadPromise) return trafficLoadPromise;
+
+  trafficLoadPromise = (async () => {
+    const manifest = await fetchJson<PublicManifest>(
+      `${PUBLIC_DATA_BASE_URL}/manifest.json`
+    );
+    const path = manifest.files?.viabilita?.path;
+    if (!path || !path.startsWith("/") || path.includes("..")) {
+      throw new Error("Percorso viabilità non valido nel manifest pubblico.");
+    }
+
+    const dataUrl = new URL(path, PUBLIC_DATA_BASE_URL);
+    if (dataUrl.origin !== PUBLIC_DATA_BASE_URL) {
+      throw new Error("Origine dati viabilità non valida.");
+    }
+
+    const data = await fetchJson<TrafficDocument>(dataUrl.toString());
+    if (!Array.isArray(data.incidents)) {
+      throw new Error("Formato del JSON viabilità non valido.");
+    }
+
+    trafficCache = {
+      data,
+      expiresAt: Date.now() + TRAFFIC_CACHE_TTL_MS
+    };
+    return data;
+  })();
+
+  try {
+    return await trafficLoadPromise;
+  } finally {
+    trafficLoadPromise = null;
+  }
+}
+
+function toTimestamp(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function isInEmiliaRomagna(incident: TrafficIncident): boolean {
+  const provinceCode = incident.province_code?.trim().toUpperCase();
+  return Boolean(provinceCode && EMILIA_ROMAGNA_PROVINCES.has(provinceCode));
+}
+
+/**
+ * Riprende i controlli temporali già usati dal centro notifiche SESAW:
+ * niente eventi storici, non presenti, futuri, scaduti o iniziati da oltre un anno.
+ */
+function isCurrentlyValid(incident: TrafficIncident, now: number): boolean {
+  if (incident.is_historical === true) return false;
+  if (
+    incident.time_validity &&
+    incident.time_validity.toLowerCase() !== "present"
+  ) return false;
+
+  const start = toTimestamp(incident.start_time);
+  const end = toTimestamp(incident.end_time);
+  if (start === null || start > now) return false;
+  if (end !== null && end < now) return false;
+
+  const oneYearAgo = new Date(now);
+  oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+  if (start < oneYearAgo.getTime()) return false;
+
+  return true;
+}
+
+/** Stessa classificazione di fallback già presente nella pagina Viabilità SESAW. */
+function getTrafficCategory(incident: TrafficIncident): string {
+  const text = [
+    incident.localized_description,
+    incident.event_description
+  ].filter(Boolean).join(" ").toLowerCase();
+
+  if (/incident|collision|crash|tampon|scontro/.test(text)) {
+    return "incidenti";
+  }
+  if (/roadwork|work|lavori|cantiere|manutenzione/.test(text)) {
+    return "lavori";
+  }
+  if (
+    /closed|closure|chius|blocked|bloccata|bloccato|senso unico alternato|restringimento|corsie strette|corsia stretta/.test(text)
+  ) {
+    return "chiusure";
+  }
+  return "altro";
+}
+
+function formatItalianDate(value: string | null | undefined): string {
+  const timestamp = toTimestamp(value);
+  if (timestamp === null) return "data non disponibile";
+  return new Intl.DateTimeFormat("it-IT", {
+    timeZone: "Europe/Rome",
+    dateStyle: "short",
+    timeStyle: "short"
+  }).format(timestamp);
+}
+
+function getActiveClosures(data: TrafficDocument, now = Date.now()): TrafficIncident[] {
+  return data.incidents
+    .filter((incident) =>
+      isInEmiliaRomagna(incident) &&
+      isCurrentlyValid(incident, now) &&
+      getTrafficCategory(incident) === "chiusure"
+    )
+    .sort((a, b) =>
+      (toTimestamp(b.start_time) ?? 0) - (toTimestamp(a.start_time) ?? 0)
+    );
+}
+
+function formatClosure(incident: TrafficIncident, index: number): string {
+  const municipality = incident.municipality_name?.trim();
+  const province = incident.province_code?.trim().toUpperCase();
+  const place = municipality
+    ? `${municipality}${province ? ` (${province})` : ""}`
+    : province || "Emilia-Romagna";
+  const roads = incident.road_numbers?.filter(Boolean).join(", ");
+  const route = [incident.location_from, incident.location_to]
+    .filter(Boolean)
+    .join(" → ");
+  const description =
+    incident.localized_description ||
+    incident.event_description ||
+    "Chiusura stradale";
+
+  return [
+    `${index}. ${description}`,
+    `📍 ${place}`,
+    roads ? `🛣 ${roads}` : null,
+    route ? `Tratto: ${route}` : null,
+    `Inizio: ${formatItalianDate(incident.start_time)}`
+  ].filter(Boolean).join("\n");
+}
+
 function createBot(token: string) {
   const bot = new Bot(token);
 
   bot.command("start", async (ctx) => {
     await ctx.reply(
       "Benvenuto nel bot Telegram SESAW!\n\n" +
-      "Il collegamento è attivo. Stiamo preparando i servizi di consultazione.\n\n" +
+      "Il collegamento è attivo. Puoi già consultare le chiusure stradali attualmente valide in Emilia-Romagna con /chiusure.\n\n" +
       "Usa /help per vedere i comandi disponibili."
     );
   });
@@ -22,8 +216,56 @@ function createBot(token: string) {
       "Comandi disponibili:\n" +
       "/start – Avvia il bot\n" +
       "/help – Mostra i comandi disponibili\n" +
+      "/chiusure – Consulta le chiusure stradali attive\n" +
+      "/chiusure 2 – Mostra la pagina successiva\n" +
       "/stop – Gestione notifiche"
     );
+  });
+
+  bot.command("chiusure", async (ctx) => {
+    try {
+      const data = await getPublicTrafficData();
+      const closures = getActiveClosures(data);
+      if (closures.length === 0) {
+        await ctx.reply(
+          "Al momento non risultano chiusure stradali attive e verificabili in Emilia-Romagna."
+        );
+        return;
+      }
+
+      const requestedPage = Number.parseInt(String(ctx.match ?? "").trim(), 10);
+      const totalPages = Math.ceil(closures.length / RESULTS_PER_PAGE);
+      const page = Number.isFinite(requestedPage) && requestedPage > 0
+        ? requestedPage
+        : 1;
+
+      if (page > totalPages) {
+        await ctx.reply(`La pagina richiesta non esiste. Le pagine disponibili sono ${totalPages}. Usa /chiusure per ricominciare.`);
+        return;
+      }
+
+      const startIndex = (page - 1) * RESULTS_PER_PAGE;
+      const pageItems = closures.slice(startIndex, startIndex + RESULTS_PER_PAGE);
+      const heading =
+        `⛔ CHIUSURE STRADALI — EMILIA-ROMAGNA\n` +
+        `Segnalazioni attive: ${closures.length}\n` +
+        `Pagina ${page}/${totalPages}\n\n`;
+      const body = pageItems
+        .map((incident, index) => formatClosure(incident, startIndex + index + 1))
+        .join("\n\n");
+      const footer =
+        `\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n` +
+        (page < totalPages
+          ? `Per continuare: /chiusure ${page + 1}`
+          : "Fine elenco. I dati mostrati sono quelli attualmente presenti nel JSON pubblico SESAW.");
+
+      await ctx.reply(heading + body + footer);
+    } catch (error) {
+      console.error("Errore consultazione chiusure SESAW:", error);
+      await ctx.reply(
+        "Non riesco a leggere in questo momento i dati pubblici della viabilità SESAW. Riprova tra qualche minuto."
+      );
+    }
   });
 
   bot.command("stop", async (ctx) => {
