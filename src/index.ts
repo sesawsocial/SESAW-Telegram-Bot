@@ -335,6 +335,8 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
 async function resolveTrafficScope(value: string): Promise<ClosureScope | null> {
   let territory = value.trim().replace(/[?!.,;:]+$/g, "").trim();
   territory = territory
+    .replace(/^nell['’]unione\s+/i, "Unione ")
+    .replace(/^in unione\s+/i, "Unione ")
     .replace(/^(?:(?:nella|nello|nel|in)\s+)?(?:provincia\s+di|provincia)\s+/i, "")
     .replace(/^(?:(?:nel|nella)\s+)?(?:comune\s+di)\s+/i, "")
     .trim();
@@ -371,7 +373,10 @@ async function parseNaturalTrafficRequest(value: string): Promise<{ scope: Closu
   const locationText = cleaned
     .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono)\s+/i, "")
     .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti)\s*/i, "")
-    .replace(/^(?:nella provincia di|nella provincia|in provincia di|provincia di|provincia|nel comune di|comune di|nell['’]unione(?: dei comuni)?|in unione|a|ad|in)\s+/i, "")
+    .replace(/^(?:nella provincia di|nella provincia|in provincia di|provincia di|provincia|nel comune di|comune di)\s+/i, "")
+    .replace(/^nell['’]unione(?: dei comuni)?\s+/i, "Unione ")
+    .replace(/^in unione\s+/i, "Unione ")
+    .replace(/^(?:a|ad|in)\s+/i, "")
     .trim();
 
   // Il correttore automatico può inserire "viabilità" anche senza una località.
