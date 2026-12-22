@@ -137,22 +137,18 @@ function isCurrentlyValid(incident: TrafficIncident, now: number): boolean {
 
 /** Stessa classificazione di fallback già presente nella pagina Viabilità SESAW. */
 function getTrafficCategory(incident: TrafficIncident): string {
-  const text = [
-    incident.localized_description,
-    incident.event_description
-  ].filter(Boolean).join(" ").toLowerCase();
-
-  if (/incident|collision|crash|tampon|scontro/.test(text)) {
-    return "incidenti";
-  }
-  if (/roadwork|work|lavori|cantiere|manutenzione/.test(text)) {
-    return "lavori";
-  }
-  if (
-    /closed|closure|chius|blocked|bloccata|bloccato|senso unico alternato|restringimento|corsie strette|corsia stretta/.test(text)
-  ) {
-    return "chiusure";
-  }
+  const code = incident.event_code;
+  if ([24, 25, 401].includes(code ?? -1)) return "chiusure";
+  if ([701, 703].includes(code ?? -1)) return "lavori";
+  if ([500, 501, 513, 518].includes(code ?? -1)) return "corsie";
+  if ([101, 108, 115, 122].includes(code ?? -1)) return "traffico";
+  if ([211, 901, 916, 922, 1472, 1710].includes(code ?? -1)) return "imprevisti";
+  const text = [incident.localized_description, incident.event_description].filter(Boolean).join(" ").toLowerCase();
+  if (/roadwork|work|lavori|cantiere|manutenzione/.test(text)) return "lavori";
+  if (/corsia|corsie|restringimento|senso unico alternato/.test(text)) return "corsie";
+  if (/code|coda|rallent|traffico|congestion/.test(text)) return "traffico";
+  if (/incident|collision|crash|tampon|scontro|avaria|ostruzion|oggetti|animali/.test(text)) return "imprevisti";
+  if (/closed|closure|chius|blocked|bloccata|bloccato/.test(text)) return "chiusure";
   return "altro";
 }
 
@@ -296,6 +292,68 @@ async function buildClosureList(data:TrafficDocument,page:number,scopeKey="a"):P
   return {text:closures.length?heading+body+footer:`Al momento non risultano chiusure stradali attive per ${await scopeHeading(scope)}.`,keyboard};
 }
 
+const TRAFFIC_CATEGORY_LABELS: Record<string, string> = {
+  chiusure: "CHIUSURE",
+  lavori: "LAVORI IN CORSO",
+  corsie: "LIMITAZIONI DI CORSIA",
+  traffico: "TRAFFICO E RALLENTAMENTI",
+  imprevisti: "IMPREVISTI STRADALI",
+  altro: "ALTRE SITUAZIONI"
+};
+
+async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = "a", category = "all"): Promise<{ text: string; keyboard: InlineKeyboard }> {
+  const scope = decodeScope(scopeKey);
+  let incidents = data.incidents.filter(x => isInEmiliaRomagna(x) && isCurrentlyValid(x, Date.now()));
+  incidents = await filterClosuresByScope(incidents, scope);
+  if (category !== "all") incidents = incidents.filter(x => getTrafficCategory(x) === category);
+  incidents.sort((a,b) => (toTimestamp(b.start_time) ?? 0) - (toTimestamp(a.start_time) ?? 0));
+  const totalPages = Math.max(1, Math.ceil(incidents.length / RESULTS_PER_PAGE));
+  const safePage = Math.min(Math.max(1,page),totalPages);
+  const startIndex = (safePage-1)*RESULTS_PER_PAGE;
+  const pageItems = incidents.slice(startIndex,startIndex+RESULTS_PER_PAGE);
+  const keyboard = new InlineKeyboard();
+  pageItems.forEach((incident,index) => {
+    const label = `${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
+    keyboard.url(label.slice(0,60), `${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).row();
+  });
+  if(safePage>1) keyboard.text("← Precedente",`trafficpage:${safePage-1}:${scopeKey}:${category}`);
+  if(safePage<totalPages) keyboard.text("Successiva →",`trafficpage:${safePage+1}:${scopeKey}:${category}`);
+  const categoryLabel = category==="all" ? "TUTTE LE SITUAZIONI" : (TRAFFIC_CATEGORY_LABELS[category] ?? category.toUpperCase());
+  const heading = `🚗 VIABILITÀ — ${categoryLabel}\n${await scopeHeading(scope)}\nSegnalazioni attive: ${incidents.length}\nPagina ${safePage}/${totalPages}\n\n`;
+  const body = pageItems.map((x,i) => [
+    `${startIndex+i+1}. ${getClosureDescription(x)}`,
+    `📍 ${getClosurePlace(x)}`,
+    x.road_numbers?.filter(Boolean).length ? `🛣 ${x.road_numbers.filter(Boolean).join(", ")}` : null,
+    [x.location_from,x.location_to].filter(Boolean).length ? `Tratto: ${[x.location_from,x.location_to].filter(Boolean).join(" → ")}` : null,
+    `Inizio: ${formatItalianDate(x.start_time)}`
+  ].filter(Boolean).join("\n")).join("\n\n");
+  const footer = `\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\nApri una segnalazione per visualizzarne il dettaglio sul sito SESAW.`;
+  return {text: incidents.length ? heading+body+footer : `Non risultano situazioni stradali attive per ${await scopeHeading(scope)}.`, keyboard};
+}
+
+async function parseNaturalTrafficRequest(value: string): Promise<{scope: ClosureScope; category: string}|null> {
+  const cleaned = value.replace(/[?!.,;:]+/g," ").replace(/\s+/g," ").trim();
+  const lower = cleaned.toLocaleLowerCase("it");
+  let category = "all";
+  if (/chius|ponte chiuso|galleria chiusa/.test(lower)) category = "chiusure";
+  else if (/lavor|cantier|manutenzion/.test(lower)) category = "lavori";
+  else if (/corsia|restringimento|senso unico alternato/.test(lower)) category = "corsie";
+  else if (/incident|avaria|ostruzion/.test(lower)) category = "imprevisti";
+  const locationText = cleaned
+    .replace(/^(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è)\s+/i,"")
+    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|situazioni stradali|chiusure|lavori in corso)\s*/i,"")
+    .replace(/^(?:a|ad|in|nel comune di|nella provincia di|provincia di|comune di|nell'unione)\s+/i,"")
+    .trim();
+  const provinceCode = await resolveProvinceCode(locationText);
+  if(provinceCode) return {scope:{kind:"province",code:provinceCode,label:PROVINCE_LABELS[provinceCode]??provinceCode},category};
+  const union = await resolveUnion(locationText);
+  if(union) return {scope:{kind:"union",unionIndex:union.index},category};
+  const municipality = await resolveMunicipality(locationText);
+  if(municipality) return {scope:{kind:"municipality",municipality:municipality.name,includeNeighbors:false},category};
+  if(!locationText || /^(?:traffico|viabilità|situazioni stradali|chiusure|lavori)$/i.test(locationText)) return {scope:{kind:"all"},category};
+  return null;
+}
+
 function createBot(token: string) {
   const bot = new Bot(token);
 
@@ -307,19 +365,56 @@ function createBot(token: string) {
     );
   });
 
-  bot.command("help", async (ctx) => {
+  bot.command(["help", "aiuto"], async (ctx) => {
     await ctx.reply(
-      "Comandi disponibili:\n" +
-      "/start – Avvia il bot\n" +
-      "/help – Mostra i comandi disponibili\n" +
-      "/chiusure – Tutta Emilia-Romagna\n" +
-      "/chiusure Provincia Modena – Filtra per provincia\n" +
-      "/chiusure Vignola – Filtra per comune\n" +
-      "/chiusure Unione Terre di Castelli – Filtra per Unione di Comuni\n" +
-      "/chiusure vicino a me – Posizione e comuni confinanti\n" +
-      "/chiusure 2 – Mostra la pagina successiva\n" +
-      "/stop – Gestione notifiche"
+      "SESAW – Cosa puoi chiedermi\\n\\n" +
+      "🚗 VIABILITÀ\\n" +
+      "/viabilita – Tutte le situazioni stradali\\n" +
+      "/chiusure – Solo chiusure stradali\\n" +
+      "Puoi indicare un comune, una provincia o un'Unione.\\n\\n" +
+      "🌦 METEO E ALLERTE – consultazioni dedicate in arrivo.\\n\\n" +
+      "💬 PUOI ANCHE SCRIVERE NORMALMENTE\\n" +
+      "• Traffico a Vignola\\n" +
+      "• Lavori in corso a Modena\\n" +
+      "• Chiusure nella provincia di Bologna\\n\\n" +
+      "📍 Per una ricerca vicino a te usa /viabilita vicino a me.\\n" +
+      "Scrivi /start per iniziare."
     );
+  });
+
+  bot.command("viabilita", async (ctx) => {
+    try {
+      const argument = String(ctx.match ?? "").trim();
+      if (/^vicino a me$/i.test(argument)) {
+        if (ctx.chat.type !== "private") {
+          await ctx.reply("Per condividere la posizione, apri una chat privata con SESAW e ripeti /viabilita vicino a me.");
+          return;
+        }
+        await ctx.reply("Condividi la posizione attuale: la userò solo per individuare il tuo comune e i comuni confinanti. Non viene salvata.", {
+          reply_markup: new Keyboard().requestLocation("📍 Condividi la posizione").resized().oneTime()
+        });
+        return;
+      }
+      let scope: ClosureScope = {kind:"all"};
+      if(argument) {
+        const provinceCode = await resolveProvinceCode(argument);
+        if(provinceCode) scope = {kind:"province",code:provinceCode,label:PROVINCE_LABELS[provinceCode]??provinceCode};
+        else {
+          const union = await resolveUnion(argument);
+          if(union) scope = {kind:"union",unionIndex:union.index};
+          else {
+            const municipality = await resolveMunicipality(argument);
+            if(!municipality) { await ctx.reply("Non riconosco il territorio. Prova /viabilita Vignola, /viabilita Provincia Modena oppure /viabilita Unione Terre di Castelli."); return; }
+            scope = {kind:"municipality",municipality:municipality.name,includeNeighbors:false};
+          }
+        }
+      }
+      const result = await buildTrafficList(await getPublicTrafficData(),1,encodeScope(scope));
+      await ctx.reply(result.text,{reply_markup:result.keyboard});
+    } catch(error) {
+      console.error("Errore consultazione viabilità SESAW:",error);
+      await ctx.reply("Non riesco a leggere in questo momento i dati pubblici della viabilità SESAW. Riprova tra qualche minuto.");
+    }
   });
 
   bot.command("chiusure", async (ctx) => {
@@ -362,6 +457,23 @@ function createBot(token: string) {
     }
   });
 
+  bot.on("message:text", async (ctx, next) => {
+    const text = ctx.message.text.trim();
+    if (!text || text.startsWith("/")) return next();
+    try {
+      const parsed = await parseNaturalTrafficRequest(text);
+      if (!parsed) {
+        await ctx.reply("Posso aiutarti con la viabilità e le chiusure stradali. Prova «Traffico a Vignola» oppure scrivi /aiuto per vedere le possibilità.");
+        return;
+      }
+      const result = await buildTrafficList(await getPublicTrafficData(),1,encodeScope(parsed.scope),parsed.category);
+      await ctx.reply(result.text,{reply_markup:result.keyboard});
+    } catch(error) {
+      console.error("Errore interpretazione richiesta SESAW:",error);
+      await ctx.reply("Non riesco a elaborare la richiesta in questo momento. Prova con /viabilita oppure /aiuto.");
+    }
+  });
+
   bot.on("message:location",async(ctx)=>{
     try {
       const {latitude,longitude}=ctx.message.location;
@@ -377,6 +489,17 @@ function createBot(token: string) {
     } catch(error) {
       console.error("Errore elaborazione posizione SESAW:",error);
       await ctx.reply("Non riesco a elaborare la posizione. Riprova oppure indica direttamente il comune con /chiusure.",{reply_markup:new Keyboard().remove()});
+    }
+  });
+
+  bot.callbackQuery(/^trafficpage:(\d+):([^:]+):([^:]+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    try {
+      const result = await buildTrafficList(await getPublicTrafficData(),Number.parseInt(ctx.match[1],10),ctx.match[2],ctx.match[3]);
+      await ctx.editMessageText(result.text,{reply_markup:result.keyboard});
+    } catch(error) {
+      console.error("Errore cambio pagina viabilità SESAW:",error);
+      await ctx.reply("Non riesco ad aggiornare l'elenco. Riprova con /viabilita.");
     }
   });
 
