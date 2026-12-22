@@ -335,9 +335,8 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
 async function resolveTrafficScope(value: string): Promise<ClosureScope | null> {
   let territory = value.trim().replace(/[?!.,;:]+$/g, "").trim();
   territory = territory
-    .replace(/^(?:nella|nello|nel|nella|in)\\s+/i, "")
-    .replace(/^(?:provincia\\s+di|provincia)\\s+/i, "")
-    .replace(/^(?:comune\\s+di)\\s+/i, "")
+    .replace(/^(?:(?:nella|nello|nel|in)\s+)?(?:provincia\s+di|provincia)\s+/i, "")
+    .replace(/^(?:(?:nel|nella)\s+)?(?:comune\s+di)\s+/i, "")
     .trim();
 
   if (!territory || /^(?:emilia[- ]?romagna|tutta la regione)$/i.test(territory)) {
@@ -361,7 +360,7 @@ async function resolveTrafficScope(value: string): Promise<ClosureScope | null> 
 }
 
 async function parseNaturalTrafficRequest(value: string): Promise<{ scope: ClosureScope; category: string } | null> {
-  const cleaned = value.replace(/[?!.,;:]+/g, " ").replace(/\\s+/g, " ").trim();
+  const cleaned = value.replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
   const lower = cleaned.toLocaleLowerCase("it");
   let category = "all";
   if (/chius|ponte chiuso|galleria chiusa/.test(lower)) category = "chiusure";
@@ -369,25 +368,19 @@ async function parseNaturalTrafficRequest(value: string): Promise<{ scope: Closu
   else if (/corsia|corsie|restringimento|senso unico alternato/.test(lower)) category = "corsie";
   else if (/incident|avaria|ostruzion|veicolo in panne/.test(lower)) category = "imprevisti";
 
-  let locationText = cleaned
-    .replace(/^(?:per favore\\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono)\\s+/i, "")
-    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti)\\s*/i, "")
-    .replace(/^(?:(?:a|ad|in|nel comune di|comune di|nella provincia di|nella provincia|in provincia di|provincia di|provincia|nell['’]unione|in unione)\\s*)/i, "")
-    .replace(/^(?:il comune di|la provincia di)\\s+/i, "")
+  const locationText = cleaned
+    .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono)\s+/i, "")
+    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti)\s*/i, "")
+    .replace(/^(?:nella provincia di|nella provincia|in provincia di|provincia di|provincia|nel comune di|comune di|nell['’]unione(?: dei comuni)?|in unione|a|ad|in)\s+/i, "")
     .trim();
 
-  // Accetta anche la formulazione suggerita dal correttore automatico: "viabilità Vignola".
+  // Il correttore automatico può inserire "viabilità" anche senza una località.
   if (!locationText && /^(?:traffico|viabilità|viabilita|situazioni stradali|chiusure|lavori in corso)$/i.test(cleaned)) {
     return { scope: { kind: "all" }, category };
   }
 
   const scope = await resolveTrafficScope(locationText);
   if (scope) return { scope, category };
-
-  // Richieste senza località: consultazione regionale.
-  if (!locationText && /^(?:traffico|viabilità|viabilita|situazioni stradali|chiusure|lavori in corso)$/i.test(cleaned)) {
-    return { scope: { kind: "all" }, category };
-  }
   return null;
 }
 
@@ -404,24 +397,24 @@ function createBot(token: string) {
 
   bot.command(["help", "aiuto"], async (ctx) => {
     await ctx.reply(
-      "SESAW — ASSISTENTE INFORMATIVO\\n" +
-      "Ecco cosa puoi chiedermi.\\n\\n" +
-      "🚗 VIABILITÀ\\n" +
-      "/viabilita — Tutte le situazioni stradali\\n" +
-      "/chiusure — Solo le strade chiuse\\n\\n" +
-      "📍 SCEGLI IL TERRITORIO\\n" +
-      "Puoi aggiungere a un comando il nome di:\\n" +
-      "• un comune: /viabilita Vignola\\n" +
-      "• una provincia: /viabilita Provincia Modena\\n" +
-      "• un'Unione: /viabilita Unione Terre di Castelli\\n" +
-      "• oppure: /viabilita vicino a me\\n\\n" +
-      "💬 SCRIVI COME PARLI\\n" +
-      "• Traffico a Vignola\\n" +
-      "• Viabilità nella provincia di Modena\\n" +
-      "• Lavori in corso a Bologna\\n" +
-      "• Chiusure nell'Unione Terre di Castelli\\n\\n" +
-      "🌦 METEO E ALLERTE\\n" +
-      "Le consultazioni meteo saranno disponibili prossimamente.\\n\\n" +
+      "SESAW — ASSISTENTE INFORMATIVO\n\n" +
+      "Ecco cosa puoi chiedermi.\n\n" +
+      "🚗 VIABILITÀ\n" +
+      "/viabilita — Tutte le situazioni stradali\n" +
+      "/chiusure — Solo le strade chiuse\n\n" +
+      "📍 SCEGLI IL TERRITORIO\n" +
+      "Aggiungi al comando il nome di:\n" +
+      "• un comune: /viabilita Vignola\n" +
+      "• una provincia: /viabilita Provincia Modena\n" +
+      "• un'Unione: /viabilita Unione Terre di Castelli\n" +
+      "• oppure: /viabilita vicino a me\n\n" +
+      "💬 SCRIVI COME PARLI\n" +
+      "• Traffico a Vignola\n" +
+      "• Viabilità nella provincia di Modena\n" +
+      "• Lavori in corso a Bologna\n" +
+      "• Chiusure nell'Unione Terre di Castelli\n\n" +
+      "🌦 METEO E ALLERTE\n" +
+      "Le consultazioni meteo saranno disponibili prossimamente.\n\n" +
       "Scrivi /aiuto in qualsiasi momento per rivedere queste istruzioni."
     );
   });
