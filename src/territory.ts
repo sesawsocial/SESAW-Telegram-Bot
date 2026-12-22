@@ -1,5 +1,5 @@
 const ADJACENCY_CSV_URL =
-  "https://raw.githubusercontent.com/sesawsocial/SesawSites1/main/public/data/Confini%20comuni%20ER.csv";
+  "https://raw.githubusercontent.com/sesawsocial/SESAW-Telegram-Bot/main/data/Confini%20comuni%20ER.csv";
 const MUNICIPALITIES_GEOJSON_URL =
   "https://raw.githubusercontent.com/Sesaw-italia/geojson/main/emilia_romagna_municipalities.geojson";
 
