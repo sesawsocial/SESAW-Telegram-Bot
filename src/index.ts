@@ -243,6 +243,7 @@ const PROVINCE_LABELS: Record<string, string> = {
 function encodeScope(scope: ClosureScope): string {
   if(scope.kind==="province") return `p-${scope.code}`;
   if(scope.kind==="municipality") return `${scope.includeNeighbors?"n":"m"}-${encodeURIComponent(scope.municipality)}`;
+  if(scope.kind==="union") return `u-${scope.unionIndex}`;
   return "a";
 }
 function decodeScope(key:string|undefined):ClosureScope {
@@ -257,6 +258,7 @@ function decodeScope(key:string|undefined):ClosureScope {
 async function filterClosuresByScope(closures:TrafficIncident[],scope:ClosureScope):Promise<TrafficIncident[]> {
   if(scope.kind==="all") return closures;
   if(scope.kind==="province") return closures.filter(x=>x.province_code?.trim().toUpperCase()===scope.code);
+  if(scope.kind==="union") { const unionName=await getUnionNameByIndex(scope.unionIndex); if(!unionName) return []; const allowed=new Set((await getMunicipalitiesInUnion(unionName)).map(normalizeMunicipalityName)); return closures.filter(x=>Boolean(x.municipality_name)&&allowed.has(normalizeMunicipalityName(x.municipality_name as string))); }
   const allowed=new Set([normalizeMunicipalityName(scope.municipality)]);
   if(scope.includeNeighbors) for(const n of await getAdjacentMunicipalities(scope.municipality)) allowed.add(normalizeMunicipalityName(n));
   return closures.filter(x=>Boolean(x.municipality_name)&&allowed.has(normalizeMunicipalityName(x.municipality_name as string)));
@@ -287,7 +289,7 @@ async function buildClosureList(data:TrafficDocument,page:number,scopeKey="a"):P
   const body=pageItems.map((incident,index)=>formatClosure(incident,startIndex+index+1)).join("\n\n");
   const footer=`\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n`+
     (safePage<totalPages?"Seleziona una segnalazione oppure passa alla pagina successiva.":"Seleziona una segnalazione per aprire i dettagli.");
-  return {text:closures.length?heading+body+footer:`Al momento non risultano chiusure stradali attive per ${scopeHeading(scope)}.`,keyboard};
+  return {text:closures.length?heading+body+footer:`Al momento non risultano chiusure stradali attive per ${await scopeHeading(scope)}.`,keyboard};
 }
 
 function createBot(token: string) {
@@ -334,12 +336,16 @@ function createBot(token: string) {
         const provinceCode=await resolveProvinceCode(argument);
         if(provinceCode) scope={kind:"province",code:provinceCode,label:PROVINCE_LABELS[provinceCode]??provinceCode};
         else {
-          const municipality=await resolveMunicipality(argument);
-          if(!municipality) {
-            await ctx.reply("Non riconosco la provincia o il comune. Prova /chiusure Provincia Modena oppure /chiusure Vignola.");
-            return;
+          const union=await resolveUnion(argument);
+          if(union) scope={kind:"union",unionIndex:union.index};
+          else {
+            const municipality=await resolveMunicipality(argument);
+            if(!municipality) {
+              await ctx.reply("Non riconosco provincia, comune o Unione. Prova /chiusure Provincia Modena, /chiusure Vignola oppure /chiusure Unione Terre di Castelli.");
+              return;
+            }
+            scope={kind:"municipality",municipality:municipality.name,includeNeighbors:false};
           }
-          scope={kind:"municipality",municipality:municipality.name,includeNeighbors:false};
         }
       }
       const data=await getPublicTrafficData();
