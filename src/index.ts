@@ -1,4 +1,5 @@
-import { Bot, InlineKeyboard, webhookCallback } from "grammy";
+import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
+import { findMunicipalityAtCoordinates, getAdjacentMunicipalities, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode } from "./territory";
 
 interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -232,39 +233,61 @@ function formatClosureDetails(incident: TrafficIncident): string {
   ].filter((line) => line !== null).join("\n");
 }
 
-function buildClosureList(data: TrafficDocument, page: number): {
-  text: string;
-  keyboard: InlineKeyboard;
-} {
-  const closures = getActiveClosures(data);
-  const totalPages = Math.max(1, Math.ceil(closures.length / RESULTS_PER_PAGE));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const startIndex = (safePage - 1) * RESULTS_PER_PAGE;
-  const pageItems = closures.slice(startIndex, startIndex + RESULTS_PER_PAGE);
+type ClosureScope =
+  | { kind: "all" }
+  | { kind: "province"; code: string; label: string }
+  | { kind: "municipality"; municipality: string; includeNeighbors: boolean };
+const PROVINCE_LABELS: Record<string, string> = {
+  BO:"Bologna",FE:"Ferrara",FC:"Forlì-Cesena",MO:"Modena",PR:"Parma",PC:"Piacenza",RA:"Ravenna",RE:"Reggio Emilia",RN:"Rimini"
+};
+function encodeScope(scope: ClosureScope): string {
+  if(scope.kind==="province") return `p-${scope.code}`;
+  if(scope.kind==="municipality") return `${scope.includeNeighbors?"n":"m"}-${encodeURIComponent(scope.municipality)}`;
+  return "a";
+}
+function decodeScope(key:string|undefined):ClosureScope {
+  if(!key||key==="a") return {kind:"all"};
+  if(key.startsWith("p-")) { const code=key.slice(2).toUpperCase(); return {kind:"province",code,label:PROVINCE_LABELS[code]??code}; }
+  if(key.startsWith("m-")||key.startsWith("n-")) {
+    try { return {kind:"municipality",municipality:decodeURIComponent(key.slice(2)),includeNeighbors:key.startsWith("n-")}; }
+    catch { return {kind:"all"}; }
+  }
+  return {kind:"all"};
+}
+async function filterClosuresByScope(closures:TrafficIncident[],scope:ClosureScope):Promise<TrafficIncident[]> {
+  if(scope.kind==="all") return closures;
+  if(scope.kind==="province") return closures.filter(x=>x.province_code?.trim().toUpperCase()===scope.code);
+  const allowed=new Set([normalizeMunicipalityName(scope.municipality)]);
+  if(scope.includeNeighbors) for(const n of await getAdjacentMunicipalities(scope.municipality)) allowed.add(normalizeMunicipalityName(n));
+  return closures.filter(x=>Boolean(x.municipality_name)&&allowed.has(normalizeMunicipalityName(x.municipality_name as string)));
+}
+function scopeHeading(scope:ClosureScope):string {
+  if(scope.kind==="province") return `PROVINCIA DI ${scope.label.toLocaleUpperCase("it")}`;
+  if(scope.kind==="municipality") return scope.includeNeighbors
+    ? `COMUNE DI ${scope.municipality.toLocaleUpperCase("it")} E COMUNI CONFINANTI`
+    : `COMUNE DI ${scope.municipality.toLocaleUpperCase("it")}`;
+  return "EMILIA-ROMAGNA";
+}
 
-  const keyboard = new InlineKeyboard();
-  pageItems.forEach((incident, index) => {
-    const label = `${startIndex + index + 1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
-    keyboard.text(label.slice(0, 60), `detail:${incident.id}:${safePage}`).row();
+async function buildClosureList(data:TrafficDocument,page:number,scopeKey="a"):Promise<{text:string;keyboard:InlineKeyboard}> {
+  const scope=decodeScope(scopeKey);
+  const closures=await filterClosuresByScope(getActiveClosures(data),scope);
+  const totalPages=Math.max(1,Math.ceil(closures.length/RESULTS_PER_PAGE));
+  const safePage=Math.min(Math.max(1,page),totalPages);
+  const startIndex=(safePage-1)*RESULTS_PER_PAGE;
+  const pageItems=closures.slice(startIndex,startIndex+RESULTS_PER_PAGE);
+  const keyboard=new InlineKeyboard();
+  pageItems.forEach((incident,index)=>{
+    const label=`${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
+    keyboard.text(label.slice(0,60),`detail:${incident.id}:${safePage}:${scopeKey}`).row();
   });
-
-  if (safePage > 1) keyboard.text("← Precedente", `page:${safePage - 1}`);
-  if (safePage < totalPages) keyboard.text("Successiva →", `page:${safePage + 1}`);
-
-  const heading =
-    `⛔ CHIUSURE STRADALI — EMILIA-ROMAGNA\n` +
-    `Segnalazioni attive: ${closures.length}\n` +
-    `Pagina ${safePage}/${totalPages}\n\n`;
-  const body = pageItems
-    .map((incident, index) => formatClosure(incident, startIndex + index + 1))
-    .join("\n\n");
-  const footer =
-    `\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n` +
-    (safePage < totalPages
-      ? "Seleziona una segnalazione oppure passa alla pagina successiva."
-      : "Seleziona una segnalazione per aprire i dettagli.");
-
-  return { text: closures.length ? heading + body + footer : "Al momento non risultano chiusure stradali attive e verificabili in Emilia-Romagna.", keyboard };
+  if(safePage>1) keyboard.text("← Precedente",`page:${safePage-1}:${scopeKey}`);
+  if(safePage<totalPages) keyboard.text("Successiva →",`page:${safePage+1}:${scopeKey}`);
+  const heading=`⛔ CHIUSURE STRADALI — ${scopeHeading(scope)}\nSegnalazioni attive: ${closures.length}\nPagina ${safePage}/${totalPages}\n\n`;
+  const body=pageItems.map((incident,index)=>formatClosure(incident,startIndex+index+1)).join("\n\n");
+  const footer=`\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n`+
+    (safePage<totalPages?"Seleziona una segnalazione oppure passa alla pagina successiva.":"Seleziona una segnalazione per aprire i dettagli.");
+  return {text:closures.length?heading+body+footer:`Al momento non risultano chiusure stradali attive per ${scopeHeading(scope)}.`,keyboard};
 }
 
 function createBot(token: string) {
@@ -283,7 +306,10 @@ function createBot(token: string) {
       "Comandi disponibili:\n" +
       "/start – Avvia il bot\n" +
       "/help – Mostra i comandi disponibili\n" +
-      "/chiusure – Consulta le chiusure stradali attive\n" +
+      "/chiusure – Tutta Emilia-Romagna\n" +
+      "/chiusure Provincia Modena – Filtra per provincia\n" +
+      "/chiusure Vignola – Filtra per comune\n" +
+      "/chiusure vicino a me – Posizione e comuni confinanti\n" +
       "/chiusure 2 – Mostra la pagina successiva\n" +
       "/stop – Gestione notifiche"
     );
@@ -291,65 +317,99 @@ function createBot(token: string) {
 
   bot.command("chiusure", async (ctx) => {
     try {
-      const data = await getPublicTrafficData();
-      const requestedPage = Number.parseInt(String(ctx.match ?? "").trim(), 10);
-      const page = Number.isFinite(requestedPage) && requestedPage > 0
-        ? requestedPage
-        : 1;
-      const result = buildClosureList(data, page);
-      await ctx.reply(result.text, { reply_markup: result.keyboard });
-    } catch (error) {
-      console.error("Errore consultazione chiusure SESAW:", error);
-      await ctx.reply(
-        "Non riesco a leggere in questo momento i dati pubblici della viabilità SESAW. Riprova tra qualche minuto."
-      );
+      const argument=String(ctx.match??"").trim();
+      const pageMatch=argument.match(/^\\d+$/);
+      if(/^vicino a me$/i.test(argument)) {
+        if(ctx.chat.type!=="private") {
+          await ctx.reply("Per condividere la posizione, apri una chat privata con SESAW e ripeti /chiusure vicino a me.");
+          return;
+        }
+        await ctx.reply("Condividi la posizione attuale: la userò solo per individuare il tuo comune e i comuni confinanti. Non viene salvata.",{
+          reply_markup:new Keyboard().requestLocation("📍 Condividi la posizione").resized().oneTime()
+        });
+        return;
+      }
+      let scope:ClosureScope={kind:"all"};
+      if(!pageMatch&&argument) {
+        const provinceCode=await resolveProvinceCode(argument);
+        if(provinceCode) scope={kind:"province",code:provinceCode,label:PROVINCE_LABELS[provinceCode]??provinceCode};
+        else {
+          const municipality=await resolveMunicipality(argument);
+          if(!municipality) {
+            await ctx.reply("Non riconosco la provincia o il comune. Prova /chiusure Provincia Modena oppure /chiusure Vignola.");
+            return;
+          }
+          scope={kind:"municipality",municipality:municipality.name,includeNeighbors:false};
+        }
+      }
+      const data=await getPublicTrafficData();
+      const result=await buildClosureList(data,pageMatch?Number.parseInt(argument,10):1,encodeScope(scope));
+      await ctx.reply(result.text,{reply_markup:result.keyboard});
+    } catch(error) {
+      console.error("Errore consultazione chiusure SESAW:",error);
+      await ctx.reply("Non riesco a leggere in questo momento i dati pubblici della viabilità SESAW. Riprova tra qualche minuto.");
     }
   });
 
-  bot.callbackQuery(/^page:(\d+)$/, async (ctx) => {
+  bot.on("message:location",async(ctx)=>{
+    try {
+      const {latitude,longitude}=ctx.message.location;
+      const municipality=await findMunicipalityAtCoordinates(latitude,longitude);
+      if(!municipality) {
+        await ctx.reply("Non riesco a individuare un comune dell'Emilia-Romagna in questa posizione. Puoi usare /chiusure seguito dal nome di un comune o di una provincia.",{reply_markup:new Keyboard().remove()});
+        return;
+      }
+      const data=await getPublicTrafficData();
+      const scope:ClosureScope={kind:"municipality",municipality,includeNeighbors:true};
+      const result=await buildClosureList(data,1,encodeScope(scope));
+      await ctx.reply(`📍 Posizione individuata: ${municipality}. Sono incluse anche le segnalazioni dei comuni confinanti.\\n\\n${result.text}`,{reply_markup:new Keyboard().remove()});
+      if(result.keyboard.inline_keyboard.length) await ctx.reply("Seleziona una segnalazione per aprire i dettagli:",{reply_markup:result.keyboard});
+    } catch(error) {
+      console.error("Errore elaborazione posizione SESAW:",error);
+      await ctx.reply("Non riesco a elaborare la posizione. Riprova oppure indica direttamente il comune con /chiusure.",{reply_markup:new Keyboard().remove()});
+    }
+  });
+
+  bot.callbackQuery(/^page:(\\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
-      const data = await getPublicTrafficData();
-      const page = Number.parseInt(ctx.match[1], 10);
-      const result = buildClosureList(data, page);
-      await ctx.editMessageText(result.text, { reply_markup: result.keyboard });
-    } catch (error) {
-      console.error("Errore cambio pagina chiusure SESAW:", error);
+      const data=await getPublicTrafficData();
+      const result=await buildClosureList(data,Number.parseInt(ctx.match[1],10),ctx.match[2]??"a");
+      await ctx.editMessageText(result.text,{reply_markup:result.keyboard});
+    } catch(error) {
+      console.error("Errore cambio pagina chiusure SESAW:",error);
       await ctx.reply("Non riesco ad aggiornare l'elenco. Riprova con /chiusure.");
     }
   });
 
-  bot.callbackQuery(/^detail:(\d+):(\d+)$/, async (ctx) => {
+  bot.callbackQuery(/^detail:(\\d+):(\\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
-      const id = Number.parseInt(ctx.match[1], 10);
-      const page = Number.parseInt(ctx.match[2], 10);
-      const data = await getPublicTrafficData();
-      const incident = getActiveClosures(data).find((item) => item.id === id);
-
-      if (!incident) {
-        await ctx.reply("Questa segnalazione non risulta più attiva. Aggiorna l'elenco con /chiusure.");
+      const id=Number.parseInt(ctx.match[1],10);
+      const page=Number.parseInt(ctx.match[2],10);
+      const scopeKey=ctx.match[3]??"a";
+      const data=await getPublicTrafficData();
+      const closures=await filterClosuresByScope(getActiveClosures(data),decodeScope(scopeKey));
+      const incident=closures.find(item=>item.id===id);
+      if(!incident) {
+        await ctx.reply("Questa segnalazione non risulta più attiva nell'area selezionata. Aggiorna l'elenco con /chiusure.");
         return;
       }
-
-      await ctx.reply(formatClosureDetails(incident), {
-        reply_markup: new InlineKeyboard().text("← Torna all'elenco", `back:${page}`)
-      });
-    } catch (error) {
-      console.error("Errore apertura dettaglio chiusura SESAW:", error);
+      await ctx.reply(formatClosureDetails(incident),{reply_markup:new InlineKeyboard().text("← Torna all'elenco",`back:${page}:${scopeKey}`)});
+    } catch(error) {
+      console.error("Errore apertura dettaglio chiusura SESAW:",error);
       await ctx.reply("Non riesco a recuperare i dettagli della segnalazione. Riprova.");
     }
   });
 
-  bot.callbackQuery(/^back:(\d+)$/, async (ctx) => {
+  bot.callbackQuery(/^back:(\\d+)(?::([a-zA-Z0-9%_-]+))?$/,async(ctx)=>{
     await ctx.answerCallbackQuery();
     try {
-      const data = await getPublicTrafficData();
-      const page = Number.parseInt(ctx.match[1], 10);
-      const result = buildClosureList(data, page);
-      await ctx.editMessageText(result.text, { reply_markup: result.keyboard });
-    } catch (error) {
-      console.error("Errore ritorno all'elenco chiusure SESAW:", error);
+      const data=await getPublicTrafficData();
+      const result=await buildClosureList(data,Number.parseInt(ctx.match[1],10),ctx.match[2]??"a");
+      await ctx.editMessageText(result.text,{reply_markup:result.keyboard});
+    } catch(error) {
+      console.error("Errore ritorno all'elenco chiusure SESAW:",error);
       await ctx.reply("Non riesco ad aggiornare l'elenco. Riprova con /chiusure.");
     }
   });
