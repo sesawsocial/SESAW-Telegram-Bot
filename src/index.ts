@@ -332,26 +332,62 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
   return {text: incidents.length ? heading+body+footer : `Non risultano situazioni stradali attive per ${await scopeHeading(scope)}.`, keyboard};
 }
 
-async function parseNaturalTrafficRequest(value: string): Promise<{scope: ClosureScope; category: string}|null> {
-  const cleaned = value.replace(/[?!.,;:]+/g," ").replace(/\s+/g," ").trim();
+async function resolveTrafficScope(value: string): Promise<ClosureScope | null> {
+  let territory = value.trim().replace(/[?!.,;:]+$/g, "").trim();
+  territory = territory
+    .replace(/^(?:nella|nello|nel|nella|in)\\s+/i, "")
+    .replace(/^(?:provincia\\s+di|provincia)\\s+/i, "")
+    .replace(/^(?:comune\\s+di)\\s+/i, "")
+    .trim();
+
+  if (!territory || /^(?:emilia[- ]?romagna|tutta la regione)$/i.test(territory)) {
+    return { kind: "all" };
+  }
+
+  const provinceCode = await resolveProvinceCode(territory);
+  if (provinceCode) {
+    return { kind: "province", code: provinceCode, label: PROVINCE_LABELS[provinceCode] ?? provinceCode };
+  }
+
+  const union = await resolveUnion(territory);
+  if (union) return { kind: "union", unionIndex: union.index };
+
+  const municipality = await resolveMunicipality(territory);
+  if (municipality) {
+    return { kind: "municipality", municipality: municipality.name, includeNeighbors: false };
+  }
+
+  return null;
+}
+
+async function parseNaturalTrafficRequest(value: string): Promise<{ scope: ClosureScope; category: string } | null> {
+  const cleaned = value.replace(/[?!.,;:]+/g, " ").replace(/\\s+/g, " ").trim();
   const lower = cleaned.toLocaleLowerCase("it");
   let category = "all";
   if (/chius|ponte chiuso|galleria chiusa/.test(lower)) category = "chiusure";
   else if (/lavor|cantier|manutenzion/.test(lower)) category = "lavori";
-  else if (/corsia|restringimento|senso unico alternato/.test(lower)) category = "corsie";
-  else if (/incident|avaria|ostruzion/.test(lower)) category = "imprevisti";
-  const locationText = cleaned
-    .replace(/^(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è)\s+/i,"")
-    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|situazioni stradali|chiusure|lavori in corso)\s*/i,"")
-    .replace(/^(?:a|ad|in|nel comune di|nella provincia di|provincia di|comune di|nell'unione)\s+/i,"")
+  else if (/corsia|corsie|restringimento|senso unico alternato/.test(lower)) category = "corsie";
+  else if (/incident|avaria|ostruzion|veicolo in panne/.test(lower)) category = "imprevisti";
+
+  let locationText = cleaned
+    .replace(/^(?:per favore\\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono)\\s+/i, "")
+    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti)\\s*/i, "")
+    .replace(/^(?:(?:a|ad|in|nel comune di|comune di|nella provincia di|nella provincia|in provincia di|provincia di|provincia|nell['’]unione|in unione)\\s*)/i, "")
+    .replace(/^(?:il comune di|la provincia di)\\s+/i, "")
     .trim();
-  const provinceCode = await resolveProvinceCode(locationText);
-  if(provinceCode) return {scope:{kind:"province",code:provinceCode,label:PROVINCE_LABELS[provinceCode]??provinceCode},category};
-  const union = await resolveUnion(locationText);
-  if(union) return {scope:{kind:"union",unionIndex:union.index},category};
-  const municipality = await resolveMunicipality(locationText);
-  if(municipality) return {scope:{kind:"municipality",municipality:municipality.name,includeNeighbors:false},category};
-  if(!locationText || /^(?:traffico|viabilità|situazioni stradali|chiusure|lavori)$/i.test(locationText)) return {scope:{kind:"all"},category};
+
+  // Accetta anche la formulazione suggerita dal correttore automatico: "viabilità Vignola".
+  if (!locationText && /^(?:traffico|viabilità|viabilita|situazioni stradali|chiusure|lavori in corso)$/i.test(cleaned)) {
+    return { scope: { kind: "all" }, category };
+  }
+
+  const scope = await resolveTrafficScope(locationText);
+  if (scope) return { scope, category };
+
+  // Richieste senza località: consultazione regionale.
+  if (!locationText && /^(?:traffico|viabilità|viabilita|situazioni stradali|chiusure|lavori in corso)$/i.test(cleaned)) {
+    return { scope: { kind: "all" }, category };
+  }
   return null;
 }
 
@@ -368,18 +404,25 @@ function createBot(token: string) {
 
   bot.command(["help", "aiuto"], async (ctx) => {
     await ctx.reply(
-      "SESAW – Cosa puoi chiedermi\\n\\n" +
+      "SESAW — ASSISTENTE INFORMATIVO\\n" +
+      "Ecco cosa puoi chiedermi.\\n\\n" +
       "🚗 VIABILITÀ\\n" +
-      "/viabilita – Tutte le situazioni stradali\\n" +
-      "/chiusure – Solo chiusure stradali\\n" +
-      "Puoi indicare un comune, una provincia o un'Unione.\\n\\n" +
-      "🌦 METEO E ALLERTE – consultazioni dedicate in arrivo.\\n\\n" +
-      "💬 PUOI ANCHE SCRIVERE NORMALMENTE\\n" +
+      "/viabilita — Tutte le situazioni stradali\\n" +
+      "/chiusure — Solo le strade chiuse\\n\\n" +
+      "📍 SCEGLI IL TERRITORIO\\n" +
+      "Puoi aggiungere a un comando il nome di:\\n" +
+      "• un comune: /viabilita Vignola\\n" +
+      "• una provincia: /viabilita Provincia Modena\\n" +
+      "• un'Unione: /viabilita Unione Terre di Castelli\\n" +
+      "• oppure: /viabilita vicino a me\\n\\n" +
+      "💬 SCRIVI COME PARLI\\n" +
       "• Traffico a Vignola\\n" +
-      "• Lavori in corso a Modena\\n" +
-      "• Chiusure nella provincia di Bologna\\n\\n" +
-      "📍 Per una ricerca vicino a te usa /viabilita vicino a me.\\n" +
-      "Scrivi /start per iniziare."
+      "• Viabilità nella provincia di Modena\\n" +
+      "• Lavori in corso a Bologna\\n" +
+      "• Chiusure nell'Unione Terre di Castelli\\n\\n" +
+      "🌦 METEO E ALLERTE\\n" +
+      "Le consultazioni meteo saranno disponibili prossimamente.\\n\\n" +
+      "Scrivi /aiuto in qualsiasi momento per rivedere queste istruzioni."
     );
   });
 
@@ -397,19 +440,14 @@ function createBot(token: string) {
         });
         return;
       }
-      let scope: ClosureScope = {kind:"all"};
-      if(argument) {
-        const provinceCode = await resolveProvinceCode(argument);
-        if(provinceCode) scope = {kind:"province",code:provinceCode,label:PROVINCE_LABELS[provinceCode]??provinceCode};
-        else {
-          const union = await resolveUnion(argument);
-          if(union) scope = {kind:"union",unionIndex:union.index};
-          else {
-            const municipality = await resolveMunicipality(argument);
-            if(!municipality) { await ctx.reply("Non riconosco il territorio. Prova /viabilita Vignola, /viabilita Provincia Modena oppure /viabilita Unione Terre di Castelli."); return; }
-            scope = {kind:"municipality",municipality:municipality.name,includeNeighbors:false};
-          }
-        }
+      const scope = argument ? await resolveTrafficScope(argument) : { kind: "all" as const };
+      if (!scope) {
+        await ctx.reply(
+          "Non riconosco il territorio. Puoi indicare un comune, una provincia o un'Unione.\\n\\n" +
+          "Esempi:\\n/viabilita Vignola\\n/viabilita Provincia Modena\\n/viabilita Unione Terre di Castelli\\n" +
+          "Oppure /viabilita vicino a me."
+        );
+        return;
       }
       const result = await buildTrafficList(await getPublicTrafficData(),1,encodeScope(scope));
       await ctx.reply(result.text,{reply_markup:result.keyboard});
