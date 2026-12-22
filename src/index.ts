@@ -362,8 +362,7 @@ function createBot(token: string) {
       const data=await getPublicTrafficData();
       const scope:ClosureScope={kind:"municipality",municipality,includeNeighbors:true};
       const result=await buildClosureList(data,1,encodeScope(scope));
-      await ctx.reply(`📍 Posizione individuata: ${municipality}. Sono incluse anche le segnalazioni dei comuni confinanti.\n\n${result.text}`,{reply_markup:new Keyboard().remove()});
-      if(result.keyboard.inline_keyboard.length) await ctx.reply("Seleziona una segnalazione per aprire i dettagli:",{reply_markup:result.keyboard});
+      await ctx.reply(`📍 Posizione individuata: ${municipality}. Sono incluse anche le segnalazioni dei comuni confinanti.\n\n${result.text}`,{reply_markup:result.keyboard});
     } catch(error) {
       console.error("Errore elaborazione posizione SESAW:",error);
       await ctx.reply("Non riesco a elaborare la posizione. Riprova oppure indica direttamente il comune con /chiusure.",{reply_markup:new Keyboard().remove()});
