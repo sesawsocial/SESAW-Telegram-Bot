@@ -245,3 +245,77 @@ export async function findMunicipalityAtCoordinates(
   }
   return null;
 }
+
+
+const PUBLIC_TERRITORY_URL = "https://sesaw-dati-pubblici.pages.dev/territorio.json";
+
+interface PublicTerritoryMunicipality {
+  municipality_name: string;
+  province_code: string;
+  unione?: string | null;
+}
+interface PublicTerritoryDocument {
+  provinces: { name: string; code: string }[];
+  municipalities: PublicTerritoryMunicipality[];
+}
+let publicTerritoryPromise: Promise<PublicTerritoryDocument> | null = null;
+
+async function getPublicTerritory(): Promise<PublicTerritoryDocument> {
+  if (!publicTerritoryPromise) {
+    publicTerritoryPromise = (async () => {
+      const response = await fetch(PUBLIC_TERRITORY_URL, {
+        signal: AbortSignal.timeout(15000)
+      });
+      if (!response.ok) throw new Error(\`Errore lettura territorio SESAW: HTTP \${response.status}\`);
+      const data = await response.json() as PublicTerritoryDocument;
+      if (!Array.isArray(data.municipalities) || !Array.isArray(data.provinces)) {
+        throw new Error("Formato del territorio pubblico SESAW non valido.");
+      }
+      return data;
+    })().catch((error) => {
+      publicTerritoryPromise = null;
+      throw error;
+    });
+  }
+  return publicTerritoryPromise;
+}
+
+export interface MunicipalityUnion {
+  name: string;
+  index: number;
+}
+
+async function getUnionNames(): Promise<string[]> {
+  const data = await getPublicTerritory();
+  return [...new Set(data.municipalities
+    .map((item) => item.unione?.trim() ?? "")
+    .filter((name) => name && normalizeMunicipalityName(name) !== "nessuna"))]
+    .sort((a, b) => a.localeCompare(b, "it"));
+}
+
+export async function resolveUnion(value: string): Promise<MunicipalityUnion | null> {
+  const names = await getUnionNames();
+  const fullQuery = normalizeMunicipalityName(value);
+  const query = normalizeMunicipalityName(
+    value.replace(/^unione(?:\s+dei)?(?:\s+comuni)?\s+/i, "")
+  );
+  const index = names.findIndex((name) => {
+    const normalized = normalizeMunicipalityName(name);
+    return normalized === fullQuery || normalized === query ||
+      normalized.replace(/^unione(?:\s+dei)?(?:\s+comuni)?\s+/, "") === query;
+  });
+  return index < 0 ? null : { name: names[index], index };
+}
+
+export async function getUnionNameByIndex(index: number): Promise<string | null> {
+  const names = await getUnionNames();
+  return Number.isInteger(index) && index >= 0 ? names[index] ?? null : null;
+}
+
+export async function getMunicipalitiesInUnion(unionName: string): Promise<string[]> {
+  const data = await getPublicTerritory();
+  const target = normalizeMunicipalityName(unionName);
+  return data.municipalities
+    .filter((item) => normalizeMunicipalityName(item.unione ?? "") === target)
+    .map((item) => item.municipality_name);
+}
