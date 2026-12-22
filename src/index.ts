@@ -51,6 +51,7 @@ const RESULTS_PER_PAGE = 8;
 
 let trafficCache: { data: TrafficDocument; expiresAt: number } | null = null;
 let trafficLoadPromise: Promise<TrafficDocument> | null = null;
+let pendingLocationModes = new Map<number, "traffic" | "closures">();
 
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, {
@@ -386,6 +387,7 @@ function createBot(token: string) {
     try {
       const argument = String(ctx.match ?? "").trim();
       if (/^vicino a me$/i.test(argument)) {
+        pendingLocationModes.set(ctx.chat.id, "traffic");
         if (ctx.chat.type !== "private") {
           await ctx.reply("Per condividere la posizione, apri una chat privata con SESAW e ripeti /viabilita vicino a me.");
           return;
@@ -422,6 +424,7 @@ function createBot(token: string) {
       const argument=String(ctx.match??"").trim();
       const pageMatch=argument.match(/^\d+$/);
       if(/^vicino a me$/i.test(argument)) {
+        pendingLocationModes.set(ctx.chat.id, "closures");
         if(ctx.chat.type!=="private") {
           await ctx.reply("Per condividere la posizione, apri una chat privata con SESAW e ripeti /chiusure vicino a me.");
           return;
@@ -484,8 +487,15 @@ function createBot(token: string) {
       }
       const data=await getPublicTrafficData();
       const scope:ClosureScope={kind:"municipality",municipality,includeNeighbors:true};
-      const result=await buildClosureList(data,1,encodeScope(scope));
-      await ctx.reply(`📍 Posizione individuata: ${municipality}. Sono incluse anche le segnalazioni dei comuni confinanti.\n\n${result.text}`,{reply_markup:result.keyboard});
+      const mode = pendingLocationModes.get(ctx.chat.id) ?? "closures";
+      pendingLocationModes.delete(ctx.chat.id);
+      if (mode === "traffic") {
+        const result = await buildTrafficList(data,1,encodeScope(scope));
+        await ctx.reply(`📍 Posizione individuata: ${municipality}. Sono incluse anche le segnalazioni dei comuni confinanti.\n\n${result.text}`,{reply_markup:result.keyboard});
+      } else {
+        const result=await buildClosureList(data,1,encodeScope(scope));
+        await ctx.reply(`📍 Posizione individuata: ${municipality}. Sono incluse anche le segnalazioni dei comuni confinanti.\n\n${result.text}`,{reply_markup:result.keyboard});
+      }
     } catch(error) {
       console.error("Errore elaborazione posizione SESAW:",error);
       await ctx.reply("Non riesco a elaborare la posizione. Riprova oppure indica direttamente il comune con /chiusure.",{reply_markup:new Keyboard().remove()});
