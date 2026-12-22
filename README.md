@@ -2,49 +2,57 @@
 
 Bot Telegram SESAW, ospitato su Cloudflare Workers.
 
-## Stato del progetto
+## Funzioni disponibili
 
-Struttura iniziale pronta per Cloudflare Workers. Il bot risponde ai comandi di avvio e aiuto; le funzioni di consultazione e le notifiche non sono ancora state implementate.
+- Consultazione delle chiusure stradali attive in tutta l'Emilia-Romagna.
+- Filtro delle chiusure per provincia o comune.
+- Ricerca "vicino a me" tramite condivisione volontaria della posizione Telegram.
+- Per la ricerca GPS, individuazione del comune tramite i confini GeoJSON già usati da SESAW e inclusione dei comuni confinanti.
+- Elenco paginato e apertura del dettaglio delle singole segnalazioni.
 
-## Architettura
+## Comandi
+
+- `/start` – Avvia il bot.
+- `/help` – Mostra i comandi.
+- `/chiusure` – Tutte le chiusure attive in Emilia-Romagna.
+- `/chiusure Provincia Modena` – Chiusure della provincia indicata.
+- `/chiusure Vignola` – Chiusure del comune indicato.
+- `/chiusure vicino a me` – Richiede la posizione una tantum e mostra il comune individuato e i comuni confinanti.
+- `/chiusure 2` – Pagina successiva dell'elenco generale.
+- `/stop` – Gestione notifiche (funzione ancora da attivare).
+
+## Architettura e dati
 
 - Cloudflare Workers esegue il bot online.
 - Telegram invia gli aggiornamenti al Worker tramite webhook.
 - grammY gestisce i comandi Telegram.
-- I dati SESAW saranno letti dai JSON pubblici già esistenti, senza interrogazioni Supabase per ogni utente.
-- Le preferenze Telegram saranno indipendenti da quelle del sito.
-- Il progetto potrà esporre in futuro servizi riutilizzabili dalla pagina web SESAW dedicata a notizie e immagini; quella parte sarà progettata separatamente.
+- Le segnalazioni vengono lette dal manifest e dai JSON pubblici SESAW: `https://sesaw-dati-pubblici.pages.dev`.
+- I filtri territoriali riutilizzano la stessa logica geografica di SESAW: GeoJSON dei confini comunali e CSV delle adiacenze.
+- Il CSV `data/Confini comuni ER.csv` è una copia versionata del file sorgente `public/data/Confini comuni ER.csv` del repository privato SESAW. Se il file sorgente viene aggiornato, anche questa copia deve essere sincronizzata.
+- Le coordinate GPS vengono elaborate per individuare il comune e non vengono salvate dal bot.
+- Nessuna interrogazione Supabase viene effettuata dal bot per queste funzioni.
 
 ## Distribuzione
 
-Il progetto usa Wrangler e il file `wrangler.jsonc`. Può essere distribuito da Cloudflare Workers Builds collegando questo repository GitHub, oppure con Wrangler da un ambiente di sviluppo.
+Il progetto usa Wrangler e `wrangler.jsonc`. Può essere distribuito da Cloudflare Workers Builds collegando questo repository GitHub, oppure con Wrangler da un ambiente di sviluppo.
 
 ### Segreti richiesti sul Worker
 
 Configurare in Cloudflare, come **Secret** e non come variabili in chiaro:
 
 - `TELEGRAM_BOT_TOKEN`: token ricevuto da BotFather.
-- `TELEGRAM_WEBHOOK_SECRET`: stringa casuale composta da caratteri alfanumerici, trattini o underscore.
-- `WEBHOOK_SETUP_KEY`: chiave amministrativa casuale, diversa dal token Telegram.
+- `TELEGRAM_WEBHOOK_SECRET`: secret token del webhook Telegram.
+- `WEBHOOK_SETUP_KEY`: chiave amministrativa, diversa dal token Telegram.
 
 Non inserire mai i valori reali in GitHub.
 
 ### Endpoint
 
 - `GET /health`: controllo di disponibilità.
+- `GET /health/config`: mostra solo la presenza dei segreti, mai i valori.
 - `POST /telegram/webhook`: riceve gli aggiornamenti Telegram e verifica il secret token.
 - `POST /admin/register-webhook`: registra il webhook su Telegram; richiede l'header `Authorization: Bearer <WEBHOOK_SETUP_KEY>`.
 
-## Comandi iniziali
+## Sicurezza e privacy
 
-- `/start`
-- `/help`
-- `/stop`
-
-## Dati SESAW
-
-Il bot dovrà leggere il manifest e i JSON già pubblicati da SESAW. Prima di implementare i lettori verranno verificati gli URL e gli schemi reali dei file pubblicati.
-
-## Sicurezza
-
-I segreti sono conservati nelle impostazioni Cloudflare del Worker. Non pubblicare token, chiavi o file locali con credenziali.
+La posizione viene richiesta solo quando l'utente invia `/chiusure vicino a me`. La condivisione è volontaria e puntuale: non viene attivato alcun tracciamento continuo né viene memorizzata una preferenza GPS.
