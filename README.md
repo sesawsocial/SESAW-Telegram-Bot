@@ -5,7 +5,7 @@ Bot Telegram SESAW, ospitato su Cloudflare Workers.
 ## Funzioni disponibili
 
 - Consultazione delle chiusure stradali attive in tutta l'Emilia-Romagna.
-- Filtro delle chiusure per provincia o comune.
+- Filtro delle chiusure per tutte le 9 province e i 330 comuni dell'Emilia-Romagna.\n- Filtro per Unione di Comuni, usando le denominazioni presenti nel territorio.json pubblico SESAW.
 - Ricerca "vicino a me" tramite condivisione volontaria della posizione Telegram.
 - Per la ricerca GPS, individuazione del comune tramite i confini GeoJSON già usati da SESAW e inclusione dei comuni confinanti.
 - Elenco paginato e apertura del dettaglio delle singole segnalazioni.
@@ -16,7 +16,7 @@ Bot Telegram SESAW, ospitato su Cloudflare Workers.
 - `/help` – Mostra i comandi.
 - `/chiusure` – Tutte le chiusure attive in Emilia-Romagna.
 - `/chiusure Provincia Modena` – Chiusure della provincia indicata.
-- `/chiusure Vignola` – Chiusure del comune indicato.
+- `/chiusure Vignola` – Chiusure del comune indicato (il riconoscimento copre tutti i 330 comuni).\n- `/chiusure Unione Terre di Castelli` – Chiusure dei comuni appartenenti all'Unione indicata.
 - `/chiusure vicino a me` – Richiede la posizione una tantum e mostra il comune individuato e i comuni confinanti.
 - `/chiusure 2` – Pagina successiva dell'elenco generale.
 - `/stop` – Gestione notifiche (funzione ancora da attivare).
@@ -27,7 +27,7 @@ Bot Telegram SESAW, ospitato su Cloudflare Workers.
 - Telegram invia gli aggiornamenti al Worker tramite webhook.
 - grammY gestisce i comandi Telegram.
 - Le segnalazioni vengono lette dal manifest e dai JSON pubblici SESAW: `https://sesaw-dati-pubblici.pages.dev`.
-- I filtri territoriali riutilizzano la stessa logica geografica di SESAW: GeoJSON dei confini comunali e CSV delle adiacenze.
+- I filtri territoriali riutilizzano la logica geografica di SESAW: GeoJSON dei confini comunali, CSV delle adiacenze e `territorio.json` pubblico con comuni, province e Unioni.
 - Il CSV `data/Confini comuni ER.csv` è una copia versionata del file sorgente `public/data/Confini comuni ER.csv` del repository privato SESAW. Se il file sorgente viene aggiornato, anche questa copia deve essere sincronizzata.
 - Le coordinate GPS vengono elaborate per individuare il comune e non vengono salvate dal bot.
 - Nessuna interrogazione Supabase viene effettuata dal bot per queste funzioni.
