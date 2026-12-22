@@ -266,7 +266,7 @@ async function getPublicTerritory(): Promise<PublicTerritoryDocument> {
       const response = await fetch(PUBLIC_TERRITORY_URL, {
         signal: AbortSignal.timeout(15000)
       });
-      if (!response.ok) throw new Error(\`Errore lettura territorio SESAW: HTTP \${response.status}\`);
+      if (!response.ok) throw new Error(`Errore lettura territorio SESAW: HTTP ${response.status}`);
       const data = await response.json() as PublicTerritoryDocument;
       if (!Array.isArray(data.municipalities) || !Array.isArray(data.provinces)) {
         throw new Error("Formato del territorio pubblico SESAW non valido.");
