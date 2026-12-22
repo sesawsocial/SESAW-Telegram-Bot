@@ -42,6 +42,7 @@ interface PublicManifest {
 }
 
 const PUBLIC_DATA_BASE_URL = "https://sesaw-dati-pubblici.pages.dev";
+const SESAW_WEB_APP_BASE_URL = "https://sesaw-web-app-vs1-ckh7.bolt.host";
 const EMILIA_ROMAGNA_PROVINCES = new Set([
   "BO", "FE", "FC", "MO", "PR", "PC", "RA", "RE", "RN"
 ]);
@@ -284,14 +285,14 @@ async function buildClosureList(data:TrafficDocument,page:number,scopeKey="a"):P
   const keyboard=new InlineKeyboard();
   pageItems.forEach((incident,index)=>{
     const label=`${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
-    keyboard.text(label.slice(0,60),`detail:${incident.id}:${safePage}:${scopeKey}`).row();
+    keyboard.url(label.slice(0,60),`${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).row();
   });
   if(safePage>1) keyboard.text("← Precedente",`page:${safePage-1}:${scopeKey}`);
   if(safePage<totalPages) keyboard.text("Successiva →",`page:${safePage+1}:${scopeKey}`);
   const heading=`⛔ CHIUSURE STRADALI — ${await scopeHeading(scope)}\nSegnalazioni attive: ${closures.length}\nPagina ${safePage}/${totalPages}\n\n`;
   const body=pageItems.map((incident,index)=>formatClosure(incident,startIndex+index+1)).join("\n\n");
   const footer=`\n\nDati SESAW aggiornati: ${formatItalianDate(data.generated_at)}\n`+
-    (safePage<totalPages?"Seleziona una segnalazione oppure passa alla pagina successiva.":"Seleziona una segnalazione per aprire i dettagli.");
+    (safePage<totalPages?"Seleziona una segnalazione oppure passa alla pagina successiva.":"Apri una segnalazione per visualizzarne il dettaglio direttamente su SESAW.");
   return {text:closures.length?heading+body+footer:`Al momento non risultano chiusure stradali attive per ${await scopeHeading(scope)}.`,keyboard};
 }
 
@@ -387,38 +388,6 @@ function createBot(token: string) {
       await ctx.editMessageText(result.text,{reply_markup:result.keyboard});
     } catch(error) {
       console.error("Errore cambio pagina chiusure SESAW:",error);
-      await ctx.reply("Non riesco ad aggiornare l'elenco. Riprova con /chiusure.");
-    }
-  });
-
-  bot.callbackQuery(/^detail:(\d+):(\d+)(?::(.+))?$/,async(ctx)=>{
-    await ctx.answerCallbackQuery();
-    try {
-      const id=Number.parseInt(ctx.match[1],10);
-      const page=Number.parseInt(ctx.match[2],10);
-      const scopeKey=ctx.match[3]??"a";
-      const data=await getPublicTrafficData();
-      const closures=await filterClosuresByScope(getActiveClosures(data),decodeScope(scopeKey));
-      const incident=closures.find(item=>item.id===id);
-      if(!incident) {
-        await ctx.reply("Questa segnalazione non risulta più attiva nell'area selezionata. Aggiorna l'elenco con /chiusure.");
-        return;
-      }
-      await ctx.editMessageText(formatClosureDetails(incident),{reply_markup:new InlineKeyboard().text("← Torna all'elenco",`back:${page}:${scopeKey}`)});
-    } catch(error) {
-      console.error("Errore apertura dettaglio chiusura SESAW:",error);
-      await ctx.reply("Non riesco a recuperare i dettagli della segnalazione. Riprova.");
-    }
-  });
-
-  bot.callbackQuery(/^back:(\d+)(?::(.+))?$/,async(ctx)=>{
-    await ctx.answerCallbackQuery();
-    try {
-      const data=await getPublicTrafficData();
-      const result=await buildClosureList(data,Number.parseInt(ctx.match[1],10),ctx.match[2]??"a");
-      await ctx.editMessageText(result.text,{reply_markup:result.keyboard});
-    } catch(error) {
-      console.error("Errore ritorno all'elenco chiusure SESAW:",error);
       await ctx.reply("Non riesco ad aggiornare l'elenco. Riprova con /chiusure.");
     }
   });
