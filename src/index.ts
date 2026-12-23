@@ -452,7 +452,9 @@ function createBot(token: string) {
       "/meteo — Condizioni meteo per Comune, Provincia o Unione\n" +
       "Esempi: /meteo Vignola, /meteo Provincia Modena, /meteo vicino a me\n\n" +
       "🚨 ALLERTE\n" +
-      "Consultazione delle allerte ufficiali in fase di sviluppo.\n\n" +
+      "/allerte — Allerte meteo ufficiali per Regione, Provincia, Comune o Unione\n" +
+      "Esempi: /allerte, /allerte Bologna, /allerte Provincia Modena\n" +
+      "Puoi anche chiedere: «Ci sono allerte a Bologna?».\n\n" +
       "Scrivi /aiuto in qualsiasi momento per rivedere queste istruzioni."
     );
   });
@@ -579,15 +581,15 @@ function createBot(token: string) {
     if (!text || text.startsWith("/")) return next();
     try {
       const lowerText = text.toLocaleLowerCase("it");
-      const alertIntent = /\\b(allerta|allerte|allertamento)\\b/i.test(lowerText);
+      const alertIntent = /\b(allerta|allerte|allertamento)\b/i.test(lowerText);
       if (alertIntent) {
         const location = text
           .replace(/[?!.,;:]+/g, " ")
-          .replace(/\\s+/g, " ")
+          .replace(/\s+/g, " ")
           .trim()
-          .replace(/^(?:per favore\\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|vorrei sapere|sai dirmi|ci sono|c'è|ci sono delle|quali sono)\\s+/i, "")
-          .replace(/^(?:le\\s+)?allerte?(?:\\s+meteo)?\\s*/i, "")
-          .replace(/^(?:nella|nello|nel|in|a|ad|per)\\s+/i, "")
+          .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|vorrei sapere|sai dirmi|ci sono|c'è|ci sono delle|quali sono)\s+/i, "")
+          .replace(/^(?:le\s+)?allerte?(?:\s+meteo)?\s*/i, "")
+          .replace(/^(?:nella|nello|nel|in|a|ad|per)\s+/i, "")
           .trim();
         const scope = !location || /^(?:emilia[- ]?romagna|tutta la regione|regione)$/i.test(location)
           ? { kind: "all" as const }
