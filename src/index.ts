@@ -1,5 +1,5 @@
 import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
-import { findMunicipalityAtCoordinates, getAdjacentMunicipalities, getMunicipalitiesInUnion, getUnionNameByIndex, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode, resolveUnion } from "./territory";
+import { findMunicipalityAtCoordinates, findMunicipalitySuggestions, getAdjacentMunicipalities, getMunicipalitiesInUnion, getUnionNameByIndex, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode, resolveUnion } from "./territory";
 
 interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -334,15 +334,33 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
 
 async function resolveTrafficScope(value: string): Promise<ClosureScope | null> {
   let territory = value.trim().replace(/[?!.,;:]+$/g, "").trim();
+  const explicitProvince = /^(?:(?:nella|nello|nel|in)\\s+)?(?:provincia\\s+di|provincia)\\s+/i.test(territory);
   territory = territory
-    .replace(/^nell['’]unione\s+/i, "Unione ")
-    .replace(/^in unione\s+/i, "Unione ")
-    .replace(/^(?:(?:nella|nello|nel|in)\s+)?(?:provincia\s+di|provincia)\s+/i, "")
-    .replace(/^(?:(?:nel|nella)\s+)?(?:comune\s+di)\s+/i, "")
+    .replace(/^nell['’]unione\\s+/i, "Unione ")
+    .replace(/^in unione\\s+/i, "Unione ")
+    .replace(/^(?:(?:nella|nello|nel|in)\\s+)?(?:provincia\\s+di|provincia)\\s+/i, "")
+    .replace(/^(?:(?:nel|nella)\\s+)?(?:comune\\s+di)\\s+/i, "")
     .trim();
 
   if (!territory || /^(?:emilia[- ]?romagna|tutta la regione)$/i.test(territory)) {
     return { kind: "all" };
+  }
+
+  // La provincia prevale solo quando viene richiesta esplicitamente.
+  if (explicitProvince) {
+    const provinceCode = await resolveProvinceCode(territory);
+    return provinceCode
+      ? { kind: "province", code: provinceCode, label: PROVINCE_LABELS[provinceCode] ?? provinceCode }
+      : null;
+  }
+
+  const union = await resolveUnion(territory);
+  if (union) return { kind: "union", unionIndex: union.index };
+
+  // Un nome semplice come "Modena" indica prima il comune, non la provincia.
+  const municipality = await resolveMunicipality(territory);
+  if (municipality) {
+    return { kind: "municipality", municipality: municipality.name, includeNeighbors: false };
   }
 
   const provinceCode = await resolveProvinceCode(territory);
@@ -350,18 +368,19 @@ async function resolveTrafficScope(value: string): Promise<ClosureScope | null> 
     return { kind: "province", code: provinceCode, label: PROVINCE_LABELS[provinceCode] ?? provinceCode };
   }
 
-  const union = await resolveUnion(territory);
-  if (union) return { kind: "union", unionIndex: union.index };
-
-  const municipality = await resolveMunicipality(territory);
-  if (municipality) {
-    return { kind: "municipality", municipality: municipality.name, includeNeighbors: false };
-  }
-
   return null;
 }
 
-async function parseNaturalTrafficRequest(value: string): Promise<{ scope: ClosureScope; category: string } | null> {
+async function unknownTerritoryReply(value: string): Promise<string> {
+  const suggestions = await findMunicipalitySuggestions(value);
+  if (suggestions.length) {
+    const choices = suggestions.map((name) => `• ${name}`).join("\\n");
+    return `Non ho trovato un comune con il nome esatto «${value}». Forse intendevi:\\n${choices}\\n\\nRiprova scrivendo il nome completo, ad esempio «Viabilità ${suggestions[0]}».`;
+  }
+  return "Non riconosco il territorio. Indica il nome di un comune, di una provincia o di un'Unione. Scrivi /aiuto per gli esempi.";
+}
+
+async function parseNaturalTrafficRequest(value: string): Promise<{ scope: ClosureScope | null; category: string; unresolvedTerritory?: string } | null> {
   const cleaned = value.replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
   const lower = cleaned.toLocaleLowerCase("it");
   let category = "all";
@@ -386,6 +405,7 @@ async function parseNaturalTrafficRequest(value: string): Promise<{ scope: Closu
 
   const scope = await resolveTrafficScope(locationText);
   if (scope) return { scope, category };
+  if (locationText) return { scope: null, category, unresolvedTerritory: locationText };
   return null;
 }
 
@@ -440,11 +460,7 @@ function createBot(token: string) {
       }
       const scope = argument ? await resolveTrafficScope(argument) : { kind: "all" as const };
       if (!scope) {
-        await ctx.reply(
-          "Non riconosco il territorio. Puoi indicare un comune, una provincia o un'Unione.\\n\\n" +
-          "Esempi:\\n/viabilita Vignola\\n/viabilita Provincia Modena\\n/viabilita Unione Terre di Castelli\\n" +
-          "Oppure /viabilita vicino a me."
-        );
+        await ctx.reply(await unknownTerritoryReply(argument));
         return;
       }
       const result = await buildTrafficList(await getPublicTrafficData(),1,encodeScope(scope));
@@ -503,6 +519,10 @@ function createBot(token: string) {
       const parsed = await parseNaturalTrafficRequest(text);
       if (!parsed) {
         await ctx.reply("Posso aiutarti con la viabilità e le chiusure stradali. Prova «Traffico a Vignola» oppure scrivi /aiuto per vedere le possibilità.");
+        return;
+      }
+      if (!parsed.scope) {
+        await ctx.reply(await unknownTerritoryReply(parsed.unresolvedTerritory ?? ""));
         return;
       }
       const result = await buildTrafficList(await getPublicTrafficData(),1,encodeScope(parsed.scope),parsed.category);
