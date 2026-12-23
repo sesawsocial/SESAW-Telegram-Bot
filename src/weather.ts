@@ -21,6 +21,7 @@ interface TerritoryDocument {
     municipality_id: number;
     municipality_name: string;
     province_code: string;
+    province_name?: string;
     unione?: string | null;
   }[];
 }
@@ -100,13 +101,13 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
     }
     return true;
   });
-  const selectedIds = new Set(territoryRows.map((item) => item.municipality_id));
+  const weatherById = new Map(weather.municipalities.map((item) => [item.municipality_id, item]));
   const now = Date.now();
   const groups = new Map<string, WeatherGroup>();
   let withoutForecast = 0;
 
   for (const municipality of territoryRows) {
-    const record = weather.municipalities.find((item) => item.municipality_id === municipality.municipality_id);
+    const record = weatherById.get(municipality.municipality_id);
     const candidates = (record?.forecasts ?? []).filter((item) =>
       item.forecast_status === "ok" && Number.isFinite(new Date(item.forecast_time).getTime())
     );
@@ -120,7 +121,7 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
     groups.get(category.key)!.places.push(`${municipality.municipality_name} (${formatTemperature(current.temperature)})`);
   }
 
-  const title = scope.kind === "province" ? `Provincia di ${territoryRows[0]?.province_code ?? scope.code}`
+  const title = scope.kind === "province" ? `Provincia di ${territoryRows[0]?.province_name ?? scope.code}`
     : scope.kind === "municipality" ? scope.municipality ?? "Comune"
     : scope.kind === "union" ? scope.unionName ?? "Unione"
     : "Emilia-Romagna";
