@@ -171,10 +171,10 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
       province.categories.set(category.key, group);
       provinces.set(code, province);
     }
-    const lines = [`🌦️ METEO — ${title}`, "Situazione per Provincia:", ""];
+    const lines = ["🌦️ METEO — Emilia-Romagna", "Situazione per Provincia:", ""];
     for (const province of [...provinces.values()].sort((a,b) => a.name.localeCompare(b.name, "it"))) {
       const dominant = [...province.categories.values()].sort((a,b) => b.count-a.count)[0];
-      if (dominant) lines.push(`${dominant.icon} **${province.name}:** ${dominant.label}`);
+      if (dominant) lines.push(`${dominant.icon} ${province.name}: ${dominant.label}`);
     }
     if (withoutForecast) lines.push("", `Previsioni non disponibili per ${withoutForecast} Comuni.`);
     lines.push("", `Dati SESAW aggiornati: ${formatUpdate(weather.generated_at)}`);
