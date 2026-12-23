@@ -555,7 +555,7 @@ function createBot(token: string) {
     if (!text || text.startsWith("/")) return next();
     try {
       const lowerText = text.toLocaleLowerCase("it");
-      const weatherIntent = /\b(meteo|che tempo|tempo fa|tempo farà|tempo fara|piover|piove|piogg|nevic|neve|tempor|vento|temperature|fa caldo|fa freddo|dove sta piovendo|dove piove|dove nevica)\b/i.test(lowerText);
+      const weatherIntent = /\b(meteo|previsioni|che tempo|tempo fa|tempo farà|tempo fara|piover|piove|piogg|piovigg|rovesci|acquazz|precipitaz|nevic|neve|nevischio|tempor|fulmin|nebbia|foschia|vento|raffich|gelo|gelate|temperature|fa caldo|fa freddo|dove)\b/i.test(lowerText);
       if (weatherIntent) {
         let location = text
           .replace(/[?!.,;:]+/g, " ")
@@ -568,6 +568,9 @@ function createBot(token: string) {
           .replace(/^in unione\s+/i, "Unione ")
           .replace(/^(?:nella|nello|nel|in)\s+/i, "")
           .replace(/^(?:a|ad|per)\s+/i, "")
+          .replace(/^(?:dove|in quali comuni|quali comuni)\s+/i, "")
+          .replace(/\b(?:c'è|ce|ci sono|si verifica|si verificano)\b/gi, " ")
+          .replace(/\s+/g, " ")
           .trim();
         // La regione intera e le richieste senza località usano il riepilogo regionale.
         const scope = !location || /^(?:emilia[- ]?romagna|tutta la regione|in tutta la regione)$/i.test(location)
