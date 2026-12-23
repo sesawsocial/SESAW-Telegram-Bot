@@ -35,9 +35,9 @@ interface WeatherGroup {
   places: string[];
 }
 
-type RainIntensity = "weak" | "moderate" | "strong";
+export type RainIntensity = "weak" | "moderate" | "strong";
 
-function detectRainIntensity(value: string): RainIntensity | null {
+export function detectRainIntensity(value: string): RainIntensity | null {
   const text = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("it");
   if (/debole|leggera|leggero|piovigg|drizzle|light rain/.test(text)) return "weak";
   if (/moderata|moderato|moderate/.test(text)) return "moderate";
