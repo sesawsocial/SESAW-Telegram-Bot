@@ -215,7 +215,7 @@ export async function buildAlertSummary(scope: AlertScope): Promise<string> {
   const document = selectCurrentAlert(alerts.documents, now);
   if (!document) return `🚨 ALLERTE — ${title}\n\nAl momento non risulta un documento ALLERTA valido nei dati pubblici SESAW.\n\nDati SESAW aggiornati: ${formatDate(alerts.generated_at)}`;
 
-  const zonesByCode = new Map((document.zones ?? []).map((zone) => [zone.zone_code.trim().toUpperCase(), zone]));
+  const zonesByCode = new Map<string, PublicAlertZone>((document.zones ?? []).map((zone) => [zone.zone_code.trim().toUpperCase(), zone] as const));
   const scopedZones = [...new Set(rows.map((item) => item.alert_zone.trim().toUpperCase()))]
     .map((code) => zonesByCode.get(code))
     .filter((zone): zone is PublicAlertZone => Boolean(zone));
