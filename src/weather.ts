@@ -9,6 +9,10 @@ interface ForecastPoint {
   forecast_time: string;
   temperature?: number | null;
   weather?: string | null;
+  weather_description?: string | null;
+  precipitation_amount?: number | null;
+  precipitation_probability?: number | null;
+  wind_speed?: number | null;
   icon?: string | null;
   forecast_status?: string | null;
 }
@@ -29,6 +33,21 @@ interface WeatherGroup {
   label: string;
   icon: string;
   places: string[];
+}
+
+type RainIntensity = "weak" | "moderate" | "strong";
+
+function detectRainIntensity(value: string): RainIntensity | null {
+  const text = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("it");
+  if (/debole|leggera|leggero|piovigg|drizzle|light rain/.test(text)) return "weak";
+  if (/moderata|moderato|moderate/.test(text)) return "moderate";
+  if (/forte|intensa|intenso|heavy|torrential/.test(text)) return "strong";
+  return null;
+}
+
+function formatForecastTime(value: string): string {
+  const date = new Date(value);
+  return new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
 const BASE_URL = "https://sesaw-dati-pubblici.pages.dev";
@@ -138,6 +157,30 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
   const groups = new Map<string, WeatherGroup>();
   let withoutForecast = 0;
 
+  // Per la regione intera il riepilogo è aggregato per Provincia, non per singolo Comune.
+  if (scope.kind === "all") {
+    const provinces = new Map<string, { name: string; categories: Map<string, { label: string; icon: string; count: number }> }>();
+    for (const municipality of territoryRows) {
+      const current = getNextForecast(weatherById.get(municipality.municipality_id)?.forecasts ?? [], now);
+      if (!current) { withoutForecast += 1; continue; }
+      const code = municipality.province_code.toUpperCase();
+      const province = provinces.get(code) ?? { name: municipality.province_name ?? code, categories: new Map() };
+      const category = classifyWeather(current.weather, current.icon);
+      const group = province.categories.get(category.key) ?? { label: category.label, icon: category.icon, count: 0 };
+      group.count += 1;
+      province.categories.set(category.key, group);
+      provinces.set(code, province);
+    }
+    const lines = [`🌦️ METEO — ${title}`, "Situazione per Provincia:", ""];
+    for (const province of [...provinces.values()].sort((a,b) => a.name.localeCompare(b.name, "it"))) {
+      const dominant = [...province.categories.values()].sort((a,b) => b.count-a.count)[0];
+      if (dominant) lines.push(`${dominant.icon} **${province.name}:** ${dominant.label}`);
+    }
+    if (withoutForecast) lines.push("", `Previsioni non disponibili per ${withoutForecast} Comuni.`);
+    lines.push("", `Dati SESAW aggiornati: ${formatUpdate(weather.generated_at)}`);
+    return lines.join("\n");
+  }
+
   for (const municipality of territoryRows) {
     const record = weatherById.get(municipality.municipality_id);
     const current = getNextForecast(record?.forecasts ?? [], now);
@@ -169,7 +212,7 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
 }
 
 
-export async function buildWeatherPhenomenonSummary(scope: WeatherScope, phenomenon: WeatherPhenomenon): Promise<string> {
+export async function buildWeatherPhenomenonSummary(scope: WeatherScope, phenomenon: WeatherPhenomenon, requestedIntensity?: RainIntensity | null): Promise<string> {
   const { weather, territory } = await getData();
   const territoryRows = territory.municipalities.filter((item) => {
     if (scope.kind === "province") return item.province_code.toUpperCase() === scope.code;
@@ -190,19 +233,32 @@ export async function buildWeatherPhenomenonSummary(scope: WeatherScope, phenome
   };
   const weatherById = new Map(weather.municipalities.map((item) => [item.municipality_id, item]));
   const now = Date.now();
+  const end = now + 24 * 60 * 60 * 1000;
   const matches: string[] = [];
   for (const municipality of territoryRows) {
-    const current = getNextForecast(weatherById.get(municipality.municipality_id)?.forecasts ?? [], now);
-    if (current && matchesPhenomenon(current, phenomenon)) {
-      matches.push(`${municipality.municipality_name} (${formatTemperature(current.temperature)})`);
+    const forecasts = (weatherById.get(municipality.municipality_id)?.forecasts ?? [])
+      .filter((item) => item.forecast_status === "ok")
+      .filter((item) => {
+        const time = new Date(item.forecast_time).getTime();
+        return Number.isFinite(time) && time >= now && time <= end;
+      })
+      .sort((a,b) => new Date(a.forecast_time).getTime() - new Date(b.forecast_time).getTime());
+    const matching = forecasts.find((item) => {
+      if (!matchesPhenomenon(item, phenomenon)) return false;
+      if (phenomenon !== "rain" || !requestedIntensity) return true;
+      const description = `${item.weather ?? ""} ${item.weather_description ?? ""}`;
+      return detectRainIntensity(description) === requestedIntensity;
+    });
+    if (matching) {
+      matches.push(`${municipality.municipality_name} (${formatTemperature(matching.temperature)}, ${formatForecastTime(matching.forecast_time)})`);
     }
   }
 
   const general = await buildWeatherSummary(scope);
-  const generalBody = general.split("\n").slice(1).join("\n").trim();
-  const heading = `${labels[phenomenon].icon} ${labels[phenomenon].label.toLocaleUpperCase("it")} — ${title}`;
+  const heading = `${labels[phenomenon].icon} ${labels[phenomenon].label.toLocaleUpperCase("it")}${requestedIntensity ? requestedIntensity === "weak" ? " DEBOLE" : requestedIntensity === "moderate" ? " MODERATA" : " FORTE" : ""} — ${title}`;
+  const phenomenonLabel = `${labels[phenomenon].label.toLocaleLowerCase("it")}${requestedIntensity ? requestedIntensity === "weak" ? " debole" : requestedIntensity === "moderate" ? " moderata" : " forte" : ""}`;
   const result = matches.length
-    ? `${heading}\nComuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile:\n\n${matches.sort((a,b)=>a.localeCompare(b,"it")).join(" · ")}`
-    : `${heading}\n\nNon risultano Comuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile.`;
-  return `${result}\n\n🌦️ SITUAZIONE METEO GENERALE\n${generalBody}`;
+    ? `${heading}\nComuni interessati nelle prossime 24 ore (orario locale):\n\n${matches.sort((a,b)=>a.localeCompare(b,"it")).join(" · ")}`
+    : `${heading}\n\nIn ${title} non risulta ${phenomenonLabel} nelle prossime 24 ore.`;
+  return `${result}\n\n🌦️ SITUAZIONE METEO PER PROVINCIA\n${general.split("\n").slice(1).join("\n").trim()}`;
 }
