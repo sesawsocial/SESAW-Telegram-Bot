@@ -570,6 +570,8 @@ function createBot(token: string) {
           .replace(/^(?:a|ad|per)\s+/i, "")
           .replace(/^(?:dove|in quali comuni|quali comuni)\s+/i, "")
           .replace(/\b(?:c'è|ce|ci sono|si verifica|si verificano)\b/gi, " ")
+          .replace(/\b(?:neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|piovendo|pioviggine|rovesci|acquazzoni|precipitazioni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
+          .replace(/^(?:nella|nello|nel|in|a|ad|per)\s+/i, "")
           .replace(/\s+/g, " ")
           .trim();
         // La regione intera e le richieste senza località usano il riepilogo regionale.
