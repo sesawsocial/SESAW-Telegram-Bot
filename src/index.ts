@@ -491,7 +491,7 @@ function createBot(token: string) {
       }
       const phenomenon = detectWeatherPhenomenon(argument);
       const location = argument
-        .replace(/\b(?:dove|sta|stai|posso|vedere|previsioni|meteo|neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|pioggia debole|pioggia leggera|rovesci|acquazzoni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|ventoso|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
+        .replace(/\b(?:dove|sta|stai|posso|vedere|previsioni|meteo|neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|debole|leggera|moderata|forte|rovesci|acquazzoni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|ventoso|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
         .replace(/^(?:in|nel|nella|nello|a|ad|per)\s+/i, "")
         .replace(/\s+/g, " ").trim();
       const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
@@ -570,7 +570,7 @@ function createBot(token: string) {
           .replace(/^(?:a|ad|per)\s+/i, "")
           .replace(/^(?:dove|in quali comuni|quali comuni)\s+/i, "")
           .replace(/\b(?:c'è|ce|ci sono|si verifica|si verificano)\b/gi, " ")
-          .replace(/\b(?:neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|piovendo|pioviggine|rovesci|acquazzoni|precipitazioni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
+          .replace(/\b(?:neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|piovendo|pioviggine|debole|leggera|moderata|forte|rovesci|acquazzoni|precipitazioni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
           .replace(/^(?:nella|nello|nel|in|a|ad|per)\s+/i, "")
           .replace(/\s+/g, " ")
           .trim();
