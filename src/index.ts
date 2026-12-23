@@ -55,6 +55,39 @@ let trafficCache: { data: TrafficDocument; expiresAt: number } | null = null;
 let trafficLoadPromise: Promise<TrafficDocument> | null = null;
 let pendingLocationModes = new Map<number, "traffic" | "closures" | "weather">();
 
+type ConversationContext = { prefix: string; updatedAt: number };
+
+// Contesto temporaneo per chat; non memorizza coordinate né dati personali.
+const conversationContexts = new Map<number, ConversationContext>();
+const CONVERSATION_CONTEXT_TTL_MS = 2 * 60 * 60 * 1000;
+
+function expandFollowUpMessage(chatId: number, message: string): string {
+  const context = conversationContexts.get(chatId);
+  if (!context) return message;
+  if (Date.now() - context.updatedAt > CONVERSATION_CONTEXT_TTL_MS) {
+    conversationContexts.delete(chatId);
+    return message;
+  }
+  const followUp = message.replace(/[?!.,;:]+/g, " ").replace(/\\s+/g, " ").trim();
+  const match = followUp.match(/^(?:(?:e|ma)\\s+)?(?:(?:invece|anche)\\s+)?(?:(?:a|ad|in|per)\\s+|nel\\s+comune\\s+di\\s+|nella\\s+provincia\\s+di\\s+)?(.+)$/i);
+  if (!match) return message;
+  const location = match[1].trim();
+  if (!location || /^(?:domani|oggi|dopodomani|ora|adesso|grazie|ok)$/i.test(location)) return message;
+  return `${context.prefix} ${location}`;
+}
+
+function rememberConversation(chatId: number, prefix: string): void {
+  conversationContexts.set(chatId, { prefix, updatedAt: Date.now() });
+}
+
+function getTrafficContextPrefix(category: string): string {
+  const labels: Record<string, string> = {
+    chiusure: "Chiusure", lavori: "Lavori", corsie: "Limitazioni di corsia",
+    imprevisti: "Incidenti", traffico: "Traffico"
+  };
+  return labels[category] ?? "Viabilità";
+}
+
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(15000)
@@ -579,9 +612,10 @@ function createBot(token: string) {
   });
 
   bot.on("message:text", async (ctx, next) => {
-    const text = ctx.message.text.trim();
-    if (!text || text.startsWith("/")) return next();
+    const originalText = ctx.message.text.trim();
+    if (!originalText || originalText.startsWith("/")) return next();
     try {
+      const text = expandFollowUpMessage(ctx.chat.id, originalText);
       const lowerText = text.toLocaleLowerCase("it");
       const helpIntent = /^(?:comandi(?: disponibili)?|quali sono i comandi|cosa puoi fare|che cosa puoi fare|cosa sai fare|che cosa sai fare|aiuto|mi puoi aiutare)[?!.,\s]*$/i.test(lowerText);
       if (helpIntent) {
@@ -619,6 +653,7 @@ function createBot(token: string) {
           return;
         }
         await ctx.reply(await buildAlertSummary(await toAlertScope(scope)));
+        rememberConversation(ctx.chat.id, "Allerte");
         return;
       }
 
@@ -657,6 +692,16 @@ function createBot(token: string) {
           ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(text))
           : await buildWeatherSummary(weatherScope);
         await ctx.reply(reply);
+        const phenomenon = detectWeatherPhenomenon(text);
+        const weatherPrefix: Record<string, string> = {
+          snow: "Neve", rain: "Pioggia", storm: "Temporali",
+          fog: "Nebbia", wind: "Vento", frost: "Gelo"
+        };
+        const intensity = detectRainIntensity(text);
+        const prefix = phenomenon === "rain" && intensity
+          ? `${intensity === "weak" ? "Pioggia debole" : intensity === "moderate" ? "Pioggia moderata" : "Pioggia forte"}`
+          : phenomenon ? weatherPrefix[phenomenon] : "Meteo";
+        rememberConversation(ctx.chat.id, prefix);
         return;
       }
       const parsed = await parseNaturalTrafficRequest(text);
@@ -670,6 +715,7 @@ function createBot(token: string) {
       }
       const result = await buildTrafficList(await getPublicTrafficData(),1,encodeScope(parsed.scope),parsed.category);
       await ctx.reply(result.text,{reply_markup:result.keyboard});
+      rememberConversation(ctx.chat.id, getTrafficContextPrefix(parsed.category));
     } catch(error) {
       console.error("Errore interpretazione richiesta SESAW:",error);
       await ctx.reply("Non riesco a elaborare la richiesta in questo momento. Prova con /viabilita oppure /aiuto.");
