@@ -199,10 +199,10 @@ export async function buildWeatherPhenomenonSummary(scope: WeatherScope, phenome
   }
 
   const general = await buildWeatherSummary(scope);
-  const generalBody = general.split("\\n").slice(1).join("\\n").trim();
+  const generalBody = general.split("\n").slice(1).join("\n").trim();
   const heading = `${labels[phenomenon].icon} ${labels[phenomenon].label.toLocaleUpperCase("it")} — ${title}`;
   const result = matches.length
-    ? `${heading}\\nComuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile:\\n\\n${matches.sort((a,b)=>a.localeCompare(b,"it")).join(" · ")}`
-    : `${heading}\\n\\nNon risultano Comuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile.`;
-  return `${result}\\n\\n🌦️ SITUAZIONE METEO GENERALE\\n${generalBody}`;
+    ? `${heading}\nComuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile:\n\\n${matches.sort((a,b)=>a.localeCompare(b,"it")).join(" · ")}`
+    : `${heading}\n\\nNon risultano Comuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile.`;
+  return `${result}\n\\n🌦️ SITUAZIONE METEO GENERALE\\n${generalBody}`;
 }
