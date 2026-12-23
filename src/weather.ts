@@ -112,10 +112,10 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
       item.forecast_status === "ok" && Number.isFinite(new Date(item.forecast_time).getTime())
     );
     if (!candidates.length) { withoutForecast += 1; continue; }
-    const current = candidates.reduce((best, item) =>
-      Math.abs(new Date(item.forecast_time).getTime() - now) <
-      Math.abs(new Date(best.forecast_time).getTime() - now) ? item : best
-    );
+    const future = candidates.filter((item) => new Date(item.forecast_time).getTime() >= now);
+    const current = future.length
+      ? future.reduce((best, item) => new Date(item.forecast_time).getTime() < new Date(best.forecast_time).getTime() ? item : best)
+      : candidates.reduce((best, item) => new Date(item.forecast_time).getTime() > new Date(best.forecast_time).getTime() ? item : best);
     const category = classifyWeather(current.weather);
     if (!groups.has(category.key)) groups.set(category.key, { label: category.label, icon: category.icon, places: [] });
     groups.get(category.key)!.places.push(`${municipality.municipality_name} (${formatTemperature(current.temperature)})`);
@@ -128,7 +128,7 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
   if (!territoryRows.length) return `Non trovo Comuni associati a ${title} nei dati territoriali SESAW.`;
   if (!groups.size) return `Al momento non sono disponibili previsioni meteo utilizzabili per ${title}.`;
 
-  const lines = [`🌦️ METEO — ${title}`, "Condizioni attuali per Comune:", ""];
+  const lines = [`🌦️ METEO — ${title}`, "Prossima previsione disponibile per Comune:", ""];
   for (const group of groups.values()) {
     const places = group.places.sort((a, b) => a.localeCompare(b, "it"));
     const shown = places.slice(0, 18);
