@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
 import { findMunicipalityAtCoordinates, findMunicipalitySuggestions, getAdjacentMunicipalities, getMunicipalitiesInUnion, getUnionNameByIndex, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode, resolveUnion } from "./territory";
-import { buildWeatherPhenomenonSummary, buildWeatherSummary, detectWeatherPhenomenon } from "./weather";
+import { buildWeatherPhenomenonSummary, buildWeatherSummary, detectRainIntensity, detectWeatherPhenomenon } from "./weather";
 
 interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -502,7 +502,7 @@ function createBot(token: string) {
         : scope.kind === "union" ? { kind: "union" as const, unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" }
         : { kind: "all" as const };
       const reply = phenomenon
-        ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon)
+        ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(text))
         : await buildWeatherSummary(weatherScope);
       await ctx.reply(reply);
     } catch (error) {
