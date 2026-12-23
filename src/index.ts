@@ -69,7 +69,7 @@ function expandFollowUpMessage(chatId: number, message: string): string {
     return message;
   }
   const followUp = message.replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
-  const match = followUp.match(/^(?:(?:e|ma)\s+)?(?:(?:invece|anche)\s+)?(?:(?:a|ad|in|per)\s+|nel\s+comune\s+di\s+|nella\s+provincia\s+di\s+)?(.+)$/i);
+  const match = followUp.match(/^(?:(?:e|ma)\s+)?(?:(?:invece|anche)\s+)?(?:(?:a|ad|in|per)\s+|(?:nel|nella|nello)\s+comune\s+di\s+|(?:la\s+)?provincia\s+di\s+|(?:nella|in)\s+provincia\s+di\s+)(.+)$/i);
   if (!match) return message;
   const location = match[1].trim();
   if (!location || /^(?:domani|oggi|dopodomani|ora|adesso|grazie|ok)$/i.test(location)) return message;
