@@ -69,9 +69,9 @@ export type WeatherPhenomenon = "snow" | "rain" | "storm" | "fog" | "wind" | "fr
 
 export function detectWeatherPhenomenon(value: string): WeatherPhenomenon | null {
   const text = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("it");
-  if (/\b(neve|nevica|nevicare|nevichera|nevichera|nevicata|nevicate|nevischio|fiocchi)\b/.test(text)) return "snow";
+  if (/\b(neve|nevica|nevicare|nevichera|nevicata|nevicate|nevischio|fiocchi)\b/.test(text)) return "snow";
   if (/\b(temporale|temporali|temporalesco|temporalesca|fulmini|tuoni)\b/.test(text)) return "storm";
-  if (/\b(pioggia|piove|piovera|piovere|piovendo|piogge|piovoso|piovosa|rovesci|acquazzoni|precipitazioni|pioviggine|drizzle|rain|shower)\b/.test(text)) return "rain";
+  if (/\b(pioggia|piove|piovera|piovere|piovendo|pioviggine|pioviggina|piogge|piovoso|piovosa|rovesci|acquazzoni|precipitazioni|pioviggine|drizzle|rain|shower)\b/.test(text)) return "rain";
   if (/\b(nebbia|nebbioso|nebbiosa|foschia|mist|fog)\b/.test(text)) return "fog";
   if (/\b(vento|ventoso|ventosa|raffiche|raffica|burrasca)\b/.test(text)) return "wind";
   if (/\b(gelo|gelate|gelata|ghiaccio|ghiacciate|sotto zero)\b/.test(text)) return "frost";
