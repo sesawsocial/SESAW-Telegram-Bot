@@ -489,13 +489,21 @@ function createBot(token: string) {
         });
         return;
       }
-      const scope = argument ? await resolveTrafficScope(argument) : { kind: "all" as const };
-      if (!scope) { await ctx.reply(await unknownTerritoryReply(argument)); return; }
+      const phenomenon = detectWeatherPhenomenon(argument);
+      const location = argument
+        .replace(/\\b(?:dove|sta|stai|posso|vedere|previsioni|meteo|neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|pioggia debole|pioggia leggera|rovesci|acquazzoni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|ventoso|raffiche|gelo|gelate|ghiaccio)\\b/gi, " ")
+        .replace(/^(?:in|nel|nella|nello|a|ad|per)\\s+/i, "")
+        .replace(/\\s+/g, " ").trim();
+      const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
+      if (!scope) { await ctx.reply(await unknownTerritoryReply(location)); return; }
       const weatherScope = scope.kind === "province" ? { kind: "province" as const, code: scope.code }
         : scope.kind === "municipality" ? { kind: "municipality" as const, municipality: scope.municipality }
         : scope.kind === "union" ? { kind: "union" as const, unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" }
         : { kind: "all" as const };
-      await ctx.reply(await buildWeatherSummary(weatherScope));
+      const reply = phenomenon
+        ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon)
+        : await buildWeatherSummary(weatherScope);
+      await ctx.reply(reply);
     } catch (error) {
       console.error("Errore consultazione meteo SESAW:", error);
       await ctx.reply("Non riesco a leggere in questo momento le previsioni meteo SESAW. Riprova tra qualche minuto.");
