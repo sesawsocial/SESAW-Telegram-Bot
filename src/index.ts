@@ -393,15 +393,16 @@ async function parseNaturalTrafficRequest(value: string): Promise<{ scope: Closu
   const cleaned = value.replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
   const lower = cleaned.toLocaleLowerCase("it");
   let category = "all";
-  if (/chius|ponte chiuso|galleria chiusa/.test(lower)) category = "chiusure";
-  else if (/lavor|cantier|manutenzion/.test(lower)) category = "lavori";
-  else if (/corsia|corsie|restringimento|senso unico alternato/.test(lower)) category = "corsie";
-  else if (/incident|avaria|ostruzion|veicolo in panne/.test(lower)) category = "imprevisti";
+  if (/chius|ponte chiuso|galleria chiusa|strada bloccata|strade bloccate/.test(lower)) category = "chiusure";
+  else if (/lavor|cantier|manutenzion|asfaltatur/.test(lower)) category = "lavori";
+  else if (/corsia|corsie|restringimento|senso unico alternato|carreggiata ridotta/.test(lower)) category = "corsie";
+  else if (/incident|tampon|scontro|avaria|ostruzion|veicolo in panne|auto in panne/.test(lower)) category = "imprevisti";
+  else if (/coda|code|rallent|traffico|congestion|intas/.test(lower)) category = "traffico";
 
   const locationText = cleaned
-    .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono)\s+/i, "")
+    .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono|come sono)\s+/i, "")
           .replace(/^(?:il |la |le |lo )?(?:previsioni meteo|previsioni|meteo)\s*(?:di|del|della)?\s*/i, "")
-    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti)\s*/i, "")
+    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|strade|condizioni delle strade|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti|code|rallentamenti)\s*/i, "")
     .replace(/^(?:nel comune di|comune di)\s+/i, "")
     .replace(/^nell['’]unione(?: dei comuni)?\s+/i, "Unione ")
     .replace(/^in unione\s+/i, "Unione ")
@@ -582,9 +583,21 @@ function createBot(token: string) {
     if (!text || text.startsWith("/")) return next();
     try {
       const lowerText = text.toLocaleLowerCase("it");
-      const helpIntent = /^(?:comandi(?: disponibili)?|quali sono i comandi|cosa puoi fare|che cosa puoi fare|cosa sai fare|che cosa sai fare)[?!.,\s]*$/i.test(lowerText);
+      const helpIntent = /^(?:comandi(?: disponibili)?|quali sono i comandi|cosa puoi fare|che cosa puoi fare|cosa sai fare|che cosa sai fare|aiuto|mi puoi aiutare)[?!.,\s]*$/i.test(lowerText);
       if (helpIntent) {
         await ctx.reply(helpMessage);
+        return;
+      }
+
+      const greetingIntent = /^(?:ciao|salve|buongiorno|buonasera|buon pomeriggio|buona sera|hey|ehi|hola)[!,. \s]*$/i.test(lowerText);
+      if (greetingIntent) {
+        await ctx.reply("Ciao! 👋 Sono l’assistente informativo SESAW. Posso aiutarti con viabilità, chiusure stradali, meteo e allerte dell’Emilia-Romagna.\n\nScrivimi, ad esempio, «Traffico a Bologna» oppure «Che tempo fa a Modena?». Per tutti gli esempi scrivi /aiuto.");
+        return;
+      }
+
+      const thanksIntent = /^(?:grazie|grazie mille|ti ringrazio|molte grazie|ok grazie|perfetto grazie)[!,. \s]*$/i.test(lowerText);
+      if (thanksIntent) {
+        await ctx.reply("Di nulla! 😊 Quando vuoi, chiedimi informazioni su viabilità, meteo o allerte in Emilia-Romagna.");
         return;
       }
 
