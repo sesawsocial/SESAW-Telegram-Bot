@@ -563,7 +563,8 @@ function createBot(token: string) {
           .replace(/\s+/g, " ")
           .trim()
           .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|vorrei sapere|sai dirmi)\s+/i, "")
-          .replace(/^(?:che tempo (?:fa|farà|fara)|com'è il tempo|come sarà il tempo|come sara il tempo|dove sta piovendo|dove piove|dove nevica|pioverà|piovera|piover|piove|nevica|il meteo|meteo|previsioni meteo|previsioni|temperature|vento)\s*/i, "")
+          .replace(/^(?:(?:il|la|le|lo)\s+)?(?:previsioni meteo|previsioni|meteo)\s*(?:di|del|della)?\s*/i, "")
+          .replace(/^(?:che tempo (?:fa|farà|fara)|com'è il tempo|come sarà il tempo|come sara il tempo|dove sta piovendo|dove piove|dove nevica|dove|pioverà|piovera|piover|piove|nevica|temperature|vento)\s*/i, "")
           .replace(/^(?:nel comune di|comune di)\s+/i, "")
           .replace(/^nell['’]unione(?: dei comuni)?\s+/i, "Unione ")
           .replace(/^in unione\s+/i, "Unione ")
@@ -572,11 +573,12 @@ function createBot(token: string) {
           .replace(/^(?:dove|in quali comuni|quali comuni)\s+/i, "")
           .replace(/\b(?:c'è|ce|ci sono|si verifica|si verificano)\b/gi, " ")
           .replace(/\b(?:neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|piovendo|pioviggine|debole|leggera|moderata|forte|rovesci|acquazzoni|precipitazioni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
-          .replace(/^(?:nella|nello|nel|in|a|ad|per)\s+/i, "")
+          .replace(/^(?:nella|nello|nel|in|a|ad|per|di)\s+/i, "")
           .replace(/\s+/g, " ")
           .trim();
         // La regione intera e le richieste senza località usano il riepilogo regionale.
-        const scope = !location || /^(?:emilia[- ]?romagna|tutta la regione|in tutta la regione)$/i.test(location)
+        const asksWholeRegion = /emilia[- ]?romagna|tutta la regione/i.test(text);
+        const scope = asksWholeRegion || !location
           ? { kind: "all" as const }
           : await resolveTrafficScope(location);
         if (!scope) { await ctx.reply(await unknownTerritoryReply(location)); return; }
