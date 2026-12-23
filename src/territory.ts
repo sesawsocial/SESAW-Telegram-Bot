@@ -180,11 +180,21 @@ async function getMunicipalitiesGeoJSON(): Promise<MunicipalitiesGeoJSON> {
 function pointOnSegment(
   x: number, y: number, x1: number, y1: number, x2: number, y2: number
 ): boolean {
-  const cross = (x - x1) * (y2 - y1) - (y - y1) * (x2 - x1);
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lengthSquared = dx * dx + dy * dy;
+
+  // Un segmento degenere (due vertici consecutivi identici) non contiene
+  // qualsiasi punto: contiene soltanto il proprio vertice.
+  if (lengthSquared <= 1e-20) {
+    return (x - x1) ** 2 + (y - y1) ** 2 <= 1e-20;
+  }
+
+  const cross = (x - x1) * dy - (y - y1) * dx;
   if (Math.abs(cross) > 1e-10) return false;
-  const dot = (x - x1) * (x2 - x1) + (y - y1) * (y2 - y1);
+  const dot = (x - x1) * dx + (y - y1) * dy;
   if (dot < 0) return false;
-  return dot <= (x2 - x1) ** 2 + (y2 - y1) ** 2;
+  return dot <= lengthSquared;
 }
 
 function pointInRing(longitude: number, latitude: number, value: unknown): boolean {
