@@ -1,6 +1,7 @@
 import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
 import { findMunicipalityAtCoordinates, findMunicipalitySuggestions, getAdjacentMunicipalities, getMunicipalitiesInUnion, getUnionNameByIndex, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode, resolveUnion } from "./territory";
 import { buildWeatherPhenomenonSummary, buildWeatherSummary, detectRainIntensity, detectWeatherPhenomenon } from "./weather";
+import { buildAlertSummary, type AlertScope } from "./alerts";
 
 interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -372,6 +373,13 @@ async function resolveTrafficScope(value: string): Promise<ClosureScope | null> 
   return null;
 }
 
+async function toAlertScope(scope: ClosureScope): Promise<AlertScope> {
+  if (scope.kind === "province") return { kind: "province", code: scope.code };
+  if (scope.kind === "municipality") return { kind: "municipality", municipality: scope.municipality };
+  if (scope.kind === "union") return { kind: "union", unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" };
+  return { kind: "all" };
+}
+
 async function unknownTerritoryReply(value: string): Promise<string> {
   const suggestions = await findMunicipalitySuggestions(value);
   if (suggestions.length) {
@@ -447,6 +455,21 @@ function createBot(token: string) {
       "Consultazione delle allerte ufficiali in fase di sviluppo.\n\n" +
       "Scrivi /aiuto in qualsiasi momento per rivedere queste istruzioni."
     );
+  });
+
+  bot.command(["allerte", "allerta"], async (ctx) => {
+    try {
+      const argument = String(ctx.match ?? "").trim();
+      const scope = argument ? await resolveTrafficScope(argument) : { kind: "all" as const };
+      if (!scope) {
+        await ctx.reply(await unknownTerritoryReply(argument));
+        return;
+      }
+      await ctx.reply(await buildAlertSummary(await toAlertScope(scope)));
+    } catch (error) {
+      console.error("Errore consultazione allerte SESAW:", error);
+      await ctx.reply("Non riesco a leggere in questo momento le allerte pubbliche SESAW. Riprova tra qualche minuto.");
+    }
   });
 
   bot.command("viabilita", async (ctx) => {
@@ -556,6 +579,27 @@ function createBot(token: string) {
     if (!text || text.startsWith("/")) return next();
     try {
       const lowerText = text.toLocaleLowerCase("it");
+      const alertIntent = /\\b(allerta|allerte|allertamento)\\b/i.test(lowerText);
+      if (alertIntent) {
+        const location = text
+          .replace(/[?!.,;:]+/g, " ")
+          .replace(/\\s+/g, " ")
+          .trim()
+          .replace(/^(?:per favore\\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|vorrei sapere|sai dirmi|ci sono|c'è|ci sono delle|quali sono)\\s+/i, "")
+          .replace(/^(?:le\\s+)?allerte?(?:\\s+meteo)?\\s*/i, "")
+          .replace(/^(?:nella|nello|nel|in|a|ad|per)\\s+/i, "")
+          .trim();
+        const scope = !location || /^(?:emilia[- ]?romagna|tutta la regione|regione)$/i.test(location)
+          ? { kind: "all" as const }
+          : await resolveTrafficScope(location);
+        if (!scope) {
+          await ctx.reply(await unknownTerritoryReply(location));
+          return;
+        }
+        await ctx.reply(await buildAlertSummary(await toAlertScope(scope)));
+        return;
+      }
+
       const weatherIntent = /\b(meteo|previsioni|che tempo|tempo fa|tempo farà|tempo fara|piover|piove|piogg|piovigg|rovesci|acquazz|precipitaz|nevic|neve|nevischio|tempor|fulmin|nebbia|foschia|vento|raffich|gelo|gelate|temperature|fa caldo|fa freddo|dove)\b/i.test(lowerText);
       if (weatherIntent) {
         let location = text
