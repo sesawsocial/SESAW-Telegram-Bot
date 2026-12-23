@@ -430,33 +430,34 @@ function createBot(token: string) {
     );
   });
 
-  bot.command(["help", "aiuto"], async (ctx) => {
-    await ctx.reply(
-      "SESAW — ASSISTENTE INFORMATIVO\n\n" +
-      "Ecco cosa puoi chiedermi.\n\n" +
-      "🚗 VIABILITÀ\n" +
-      "/viabilita — Tutte le situazioni stradali\n" +
-      "/chiusure — Solo le strade chiuse\n\n" +
-      "📍 SCEGLI IL TERRITORIO\n" +
-      "Aggiungi al comando il nome di:\n" +
-      "• un comune: /viabilita Vignola\n" +
-      "• una provincia: /viabilita Provincia Modena\n" +
-      "• un'Unione: /viabilita Unione Terre di Castelli\n" +
-      "• oppure: /viabilita vicino a me\n\n" +
-      "💬 SCRIVI COME PARLI\n" +
-      "• Traffico a Vignola\n" +
-      "• Viabilità nella provincia di Modena\n" +
-      "• Lavori in corso a Bologna\n" +
-      "• Chiusure nell'Unione Terre di Castelli\n\n" +
-      "🌦 METEO\n" +
-      "/meteo — Condizioni meteo per Comune, Provincia o Unione\n" +
-      "Esempi: /meteo Vignola, /meteo Provincia Modena, /meteo vicino a me\n\n" +
-      "🚨 ALLERTE\n" +
-      "/allerte — Allerte meteo ufficiali per Regione, Provincia, Comune o Unione\n" +
-      "Esempi: /allerte, /allerte Bologna, /allerte Provincia Modena\n" +
-      "Puoi anche chiedere: «Ci sono allerte a Bologna?».\n\n" +
-      "Scrivi /aiuto in qualsiasi momento per rivedere queste istruzioni."
-    );
+  const helpMessage =
+    "SESAW — ASSISTENTE INFORMATIVO\n\n" +
+    "Ecco cosa puoi chiedermi.\n\n" +
+    "🚗 VIABILITÀ\n" +
+    "/viabilita — Tutte le situazioni stradali\n" +
+    "/chiusure — Solo le strade chiuse\n\n" +
+    "📍 SCEGLI IL TERRITORIO\n" +
+    "Aggiungi al comando il nome di:\n" +
+    "• un comune: /viabilita Vignola\n" +
+    "• una provincia: /viabilita Provincia Modena\n" +
+    "• un'Unione: /viabilita Unione Terre di Castelli\n" +
+    "• oppure: /viabilita vicino a me\n\n" +
+    "💬 SCRIVI COME PARLI\n" +
+    "• Traffico a Vignola\n" +
+    "• Viabilità nella provincia di Modena\n" +
+    "• Lavori in corso a Bologna\n" +
+    "• Chiusure nell'Unione Terre di Castelli\n\n" +
+    "🌦 METEO\n" +
+    "/meteo — Condizioni meteo per Comune, Provincia o Unione\n" +
+    "Esempi: /meteo Vignola, /meteo Provincia Modena, /meteo vicino a me\n\n" +
+    "🚨 ALLERTE\n" +
+    "/allerte — Allerte meteo ufficiali per Regione, Provincia, Comune o Unione\n" +
+    "Esempi: /allerte, /allerte Bologna, /allerte Provincia Modena\n" +
+    "Puoi anche chiedere: «Ci sono allerte a Bologna?».\n\n" +
+    "Scrivi /comandi in qualsiasi momento per rivedere queste istruzioni.";
+
+  bot.command(["help", "aiuto", "comandi"], async (ctx) => {
+    await ctx.reply(helpMessage);
   });
 
   bot.command(["allerte", "allerta"], async (ctx) => {
@@ -581,6 +582,12 @@ function createBot(token: string) {
     if (!text || text.startsWith("/")) return next();
     try {
       const lowerText = text.toLocaleLowerCase("it");
+      const helpIntent = /^(?:comandi(?: disponibili)?|quali sono i comandi|cosa puoi fare|che cosa puoi fare|cosa sai fare|che cosa sai fare)[?!.,\s]*$/i.test(lowerText);
+      if (helpIntent) {
+        await ctx.reply(helpMessage);
+        return;
+      }
+
       const alertIntent = /\b(allerta|allerte|allertamento)\b/i.test(lowerText);
       if (alertIntent) {
         const location = text
