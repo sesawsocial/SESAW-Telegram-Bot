@@ -502,7 +502,7 @@ function createBot(token: string) {
         : scope.kind === "union" ? { kind: "union" as const, unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" }
         : { kind: "all" as const };
       const reply = phenomenon
-        ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(text))
+        ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(argument))
         : await buildWeatherSummary(weatherScope);
       await ctx.reply(reply);
     } catch (error) {
@@ -588,7 +588,7 @@ function createBot(token: string) {
           : { kind: "all" as const };
         const phenomenon = detectWeatherPhenomenon(text);
         const reply = phenomenon
-          ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon)
+          ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(text))
           : await buildWeatherSummary(weatherScope);
         await ctx.reply(reply);
         return;
