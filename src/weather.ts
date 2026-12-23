@@ -65,15 +65,47 @@ async function getData() {
   }
 }
 
-function classifyWeather(value: string | null | undefined): { key: string; label: string; icon: string } {
-  const text = (value ?? "").toLocaleLowerCase("it");
-  if (/neve|nevicat|fiocc/.test(text)) return { key: "snow", label: "Neve", icon: "❄️" };
-  if (/tempor|temporales|fulmin/.test(text)) return { key: "storm", label: "Temporali", icon: "⛈️" };
-  if (/piogg|rovesc|acquazz/.test(text)) return { key: "rain", label: "Pioggia", icon: "🌧️" };
-  if (/nebbia|foschia/.test(text)) return { key: "fog", label: "Nebbia e foschia", icon: "🌫️" };
-  if (/sereno|sole|limpid/.test(text)) return { key: "clear", label: "Sereno o poco nuvoloso", icon: "☀️" };
-  if (/nuvol|coperto|nubi/.test(text)) return { key: "cloud", label: "Nuvoloso", icon: "☁️" };
+export type WeatherPhenomenon = "snow" | "rain" | "storm" | "fog" | "wind" | "frost";
+
+export function detectWeatherPhenomenon(value: string): WeatherPhenomenon | null {
+  const text = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("it");
+  if (/\\b(neve|nevica|nevicare|nevichera|nevichera|nevicata|nevicate|nevischio|fiocchi)\\b/.test(text)) return "snow";
+  if (/\\b(temporale|temporali|temporalesco|temporalesca|fulmini|tuoni)\\b/.test(text)) return "storm";
+  if (/\\b(pioggia|piove|piovera|piovere|piovendo|piogge|piovoso|piovosa|rovesci|acquazzoni|precipitazioni|pioviggine|drizzle|rain|shower)\\b/.test(text)) return "rain";
+  if (/\\b(nebbia|nebbioso|nebbiosa|foschia|mist|fog)\\b/.test(text)) return "fog";
+  if (/\\b(vento|ventoso|ventosa|raffiche|raffica|burrasca)\\b/.test(text)) return "wind";
+  if (/\\b(gelo|gelate|gelata|ghiaccio|ghiacciate|sotto zero)\\b/.test(text)) return "frost";
+  return null;
+}
+
+function classifyWeather(value: string | null | undefined, icon?: string | null): { key: string; label: string; icon: string } {
+  const text = (value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("it");
+  const code = (icon ?? "").slice(0, 2);
+  if (code === "13" || /neve|nevicat|nevisch|snow|sleet/.test(text)) return { key: "snow", label: "Neve", icon: "❄️" };
+  if (code === "11" || /tempor|thunder|fulmin/.test(text)) return { key: "storm", label: "Temporali", icon: "⛈️" };
+  if (["09", "10"].includes(code) || /piogg|piov|rovesc|acquazz|drizzle|rain|shower/.test(text)) return { key: "rain", label: "Pioggia", icon: "🌧️" };
+  if (code === "50" || /nebbia|foschia|mist|fog/.test(text)) return { key: "fog", label: "Nebbia e foschia", icon: "🌫️" };
+  if (/sereno|sole|limpid|clear sky/.test(text)) return { key: "clear", label: "Sereno o poco nuvoloso", icon: "☀️" };
+  if (/nuvol|coperto|nubi|cloud/.test(text)) return { key: "cloud", label: "Nuvoloso", icon: "☁️" };
   return { key: "variable", label: "Condizioni variabili", icon: "🌤️" };
+}
+
+function matchesPhenomenon(forecast: ForecastPoint, phenomenon: WeatherPhenomenon): boolean {
+  const category = classifyWeather(forecast.weather, forecast.icon);
+  if (phenomenon === "frost") return typeof forecast.temperature === "number" && forecast.temperature <= 0;
+  if (phenomenon === "wind") return /vento|ventos|raffich|burrasc|wind/.test((forecast.weather ?? "").toLocaleLowerCase("it"));
+  return category.key === phenomenon;
+}
+
+function getNextForecast(forecasts: ForecastPoint[], now: number): ForecastPoint | null {
+  const candidates = forecasts.filter((item) =>
+    item.forecast_status === "ok" && Number.isFinite(new Date(item.forecast_time).getTime())
+  );
+  if (!candidates.length) return null;
+  const future = candidates.filter((item) => new Date(item.forecast_time).getTime() >= now);
+  return future.length
+    ? future.reduce((best, item) => new Date(item.forecast_time).getTime() < new Date(best.forecast_time).getTime() ? item : best)
+    : candidates.reduce((best, item) => new Date(item.forecast_time).getTime() > new Date(best.forecast_time).getTime() ? item : best);
 }
 
 function formatTemperature(value: number | null | undefined): string {
@@ -108,15 +140,9 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
 
   for (const municipality of territoryRows) {
     const record = weatherById.get(municipality.municipality_id);
-    const candidates = (record?.forecasts ?? []).filter((item) =>
-      item.forecast_status === "ok" && Number.isFinite(new Date(item.forecast_time).getTime())
-    );
-    if (!candidates.length) { withoutForecast += 1; continue; }
-    const future = candidates.filter((item) => new Date(item.forecast_time).getTime() >= now);
-    const current = future.length
-      ? future.reduce((best, item) => new Date(item.forecast_time).getTime() < new Date(best.forecast_time).getTime() ? item : best)
-      : candidates.reduce((best, item) => new Date(item.forecast_time).getTime() > new Date(best.forecast_time).getTime() ? item : best);
-    const category = classifyWeather(current.weather);
+    const current = getNextForecast(record?.forecasts ?? [], now);
+    if (!current) { withoutForecast += 1; continue; }
+    const category = classifyWeather(current.weather, current.icon);
     if (!groups.has(category.key)) groups.set(category.key, { label: category.label, icon: category.icon, places: [] });
     groups.get(category.key)!.places.push(`${municipality.municipality_name} (${formatTemperature(current.temperature)})`);
   }
@@ -140,4 +166,43 @@ export async function buildWeatherSummary(scope: WeatherScope): Promise<string> 
   lines.push(`Dati SESAW aggiornati: ${formatUpdate(weather.generated_at)}`);
   lines.push("Riepilogo ottenuto raggruppando le previsioni dei singoli Comuni.");
   return lines.join("\n").trim();
+}
+
+
+export async function buildWeatherPhenomenonSummary(scope: WeatherScope, phenomenon: WeatherPhenomenon): Promise<string> {
+  const { weather, territory } = await getData();
+  const territoryRows = territory.municipalities.filter((item) => {
+    if (scope.kind === "province") return item.province_code.toUpperCase() === scope.code;
+    if (scope.kind === "municipality") return item.municipality_name.toLocaleLowerCase("it") === (scope.municipality ?? "").toLocaleLowerCase("it");
+    if (scope.kind === "union") return (item.unione ?? "").toLocaleLowerCase("it") === (scope.unionName ?? "").toLocaleLowerCase("it");
+    return true;
+  });
+  const title = scope.kind === "province" ? `Provincia di ${territoryRows[0]?.province_name ?? scope.code}`
+    : scope.kind === "municipality" ? scope.municipality ?? "Comune"
+    : scope.kind === "union" ? scope.unionName ?? "Unione"
+    : "Emilia-Romagna";
+  if (!territoryRows.length) return `Non trovo Comuni associati a ${title} nei dati territoriali SESAW.`;
+
+  const labels: Record<WeatherPhenomenon, { label: string; icon: string }> = {
+    snow: { label: "Neve", icon: "❄️" }, rain: { label: "Pioggia", icon: "🌧️" },
+    storm: { label: "Temporali", icon: "⛈️" }, fog: { label: "Nebbia e foschia", icon: "🌫️" },
+    wind: { label: "Vento", icon: "💨" }, frost: { label: "Gelo", icon: "🥶" }
+  };
+  const weatherById = new Map(weather.municipalities.map((item) => [item.municipality_id, item]));
+  const now = Date.now();
+  const matches: string[] = [];
+  for (const municipality of territoryRows) {
+    const current = getNextForecast(weatherById.get(municipality.municipality_id)?.forecasts ?? [], now);
+    if (current && matchesPhenomenon(current, phenomenon)) {
+      matches.push(`${municipality.municipality_name} (${formatTemperature(current.temperature)})`);
+    }
+  }
+
+  const general = await buildWeatherSummary(scope);
+  const generalBody = general.split("\\n").slice(1).join("\\n").trim();
+  const heading = `${labels[phenomenon].icon} ${labels[phenomenon].label.toLocaleUpperCase("it")} — ${title}`;
+  const result = matches.length
+    ? `${heading}\\nComuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile:\\n\\n${matches.sort((a,b)=>a.localeCompare(b,"it")).join(" · ")}`
+    : `${heading}\\n\\nNon risultano Comuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile.`;
+  return `${result}\\n\\n🌦️ SITUAZIONE METEO GENERALE\\n${generalBody}`;
 }
