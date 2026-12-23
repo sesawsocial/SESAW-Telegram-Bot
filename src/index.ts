@@ -334,12 +334,12 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
 
 async function resolveTrafficScope(value: string): Promise<ClosureScope | null> {
   let territory = value.trim().replace(/[?!.,;:]+$/g, "").trim();
-  const explicitProvince = /^(?:(?:nella|nello|nel|in)\\s+)?(?:provincia\\s+di|provincia)\\s+/i.test(territory);
+  const explicitProvince = /^(?:(?:nella|nello|nel|in)\s+)?(?:provincia\s+di|provincia)\s+/i.test(territory);
   territory = territory
-    .replace(/^nell['’]unione\\s+/i, "Unione ")
-    .replace(/^in unione\\s+/i, "Unione ")
-    .replace(/^(?:(?:nella|nello|nel|in)\\s+)?(?:provincia\\s+di|provincia)\\s+/i, "")
-    .replace(/^(?:(?:nel|nella)\\s+)?(?:comune\\s+di)\\s+/i, "")
+    .replace(/^nell['’]unione\s+/i, "Unione ")
+    .replace(/^in unione\s+/i, "Unione ")
+    .replace(/^(?:(?:nella|nello|nel|in)\s+)?(?:provincia\s+di|provincia)\s+/i, "")
+    .replace(/^(?:(?:nel|nella)\s+)?(?:comune\s+di)\s+/i, "")
     .trim();
 
   if (!territory || /^(?:emilia[- ]?romagna|tutta la regione)$/i.test(territory)) {
@@ -374,8 +374,8 @@ async function resolveTrafficScope(value: string): Promise<ClosureScope | null> 
 async function unknownTerritoryReply(value: string): Promise<string> {
   const suggestions = await findMunicipalitySuggestions(value);
   if (suggestions.length) {
-    const choices = suggestions.map((name) => `• ${name}`).join("\\n");
-    return `Non ho trovato un comune con il nome esatto «${value}». Forse intendevi:\\n${choices}\\n\\nRiprova scrivendo il nome completo, ad esempio «Viabilità ${suggestions[0]}».`;
+    const choices = suggestions.map((name) => `• ${name}`).join("\n");
+    return `Non ho trovato un comune con il nome esatto «${value}». Forse intendevi:\n${choices}\n\nRiprova scrivendo il nome completo, ad esempio «Viabilità ${suggestions[0]}».`;
   }
   return "Non riconosco il territorio. Indica il nome di un comune, di una provincia o di un'Unione. Scrivi /aiuto per gli esempi.";
 }
@@ -392,7 +392,7 @@ async function parseNaturalTrafficRequest(value: string): Promise<{ scope: Closu
   const locationText = cleaned
     .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono)\s+/i, "")
     .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti)\s*/i, "")
-    .replace(/^(?:nella provincia di|nella provincia|in provincia di|provincia di|provincia|nel comune di|comune di)\s+/i, "")
+    .replace(/^(?:nel comune di|comune di)\s+/i, "")
     .replace(/^nell['’]unione(?: dei comuni)?\s+/i, "Unione ")
     .replace(/^in unione\s+/i, "Unione ")
     .replace(/^(?:a|ad|in)\s+/i, "")
