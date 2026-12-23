@@ -68,18 +68,18 @@ async function getData() {
 export type WeatherPhenomenon = "snow" | "rain" | "storm" | "fog" | "wind" | "frost";
 
 export function detectWeatherPhenomenon(value: string): WeatherPhenomenon | null {
-  const text = value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("it");
-  if (/\\b(neve|nevica|nevicare|nevichera|nevichera|nevicata|nevicate|nevischio|fiocchi)\\b/.test(text)) return "snow";
-  if (/\\b(temporale|temporali|temporalesco|temporalesca|fulmini|tuoni)\\b/.test(text)) return "storm";
-  if (/\\b(pioggia|piove|piovera|piovere|piovendo|piogge|piovoso|piovosa|rovesci|acquazzoni|precipitazioni|pioviggine|drizzle|rain|shower)\\b/.test(text)) return "rain";
-  if (/\\b(nebbia|nebbioso|nebbiosa|foschia|mist|fog)\\b/.test(text)) return "fog";
-  if (/\\b(vento|ventoso|ventosa|raffiche|raffica|burrasca)\\b/.test(text)) return "wind";
-  if (/\\b(gelo|gelate|gelata|ghiaccio|ghiacciate|sotto zero)\\b/.test(text)) return "frost";
+  const text = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("it");
+  if (/\b(neve|nevica|nevicare|nevichera|nevichera|nevicata|nevicate|nevischio|fiocchi)\b/.test(text)) return "snow";
+  if (/\b(temporale|temporali|temporalesco|temporalesca|fulmini|tuoni)\b/.test(text)) return "storm";
+  if (/\b(pioggia|piove|piovera|piovere|piovendo|piogge|piovoso|piovosa|rovesci|acquazzoni|precipitazioni|pioviggine|drizzle|rain|shower)\b/.test(text)) return "rain";
+  if (/\b(nebbia|nebbioso|nebbiosa|foschia|mist|fog)\b/.test(text)) return "fog";
+  if (/\b(vento|ventoso|ventosa|raffiche|raffica|burrasca)\b/.test(text)) return "wind";
+  if (/\b(gelo|gelate|gelata|ghiaccio|ghiacciate|sotto zero)\b/.test(text)) return "frost";
   return null;
 }
 
 function classifyWeather(value: string | null | undefined, icon?: string | null): { key: string; label: string; icon: string } {
-  const text = (value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase("it");
+  const text = (value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("it");
   const code = (icon ?? "").slice(0, 2);
   if (code === "13" || /neve|nevicat|nevisch|snow|sleet/.test(text)) return { key: "snow", label: "Neve", icon: "❄️" };
   if (code === "11" || /tempor|thunder|fulmin/.test(text)) return { key: "storm", label: "Temporali", icon: "⛈️" };
@@ -202,7 +202,7 @@ export async function buildWeatherPhenomenonSummary(scope: WeatherScope, phenome
   const generalBody = general.split("\n").slice(1).join("\n").trim();
   const heading = `${labels[phenomenon].icon} ${labels[phenomenon].label.toLocaleUpperCase("it")} — ${title}`;
   const result = matches.length
-    ? `${heading}\nComuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile:\n\\n${matches.sort((a,b)=>a.localeCompare(b,"it")).join(" · ")}`
-    : `${heading}\n\\nNon risultano Comuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile.`;
-  return `${result}\n\\n🌦️ SITUAZIONE METEO GENERALE\\n${generalBody}`;
+    ? `${heading}\nComuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile:\n\n${matches.sort((a,b)=>a.localeCompare(b,"it")).join(" · ")}`
+    : `${heading}\n\nNon risultano Comuni con ${labels[phenomenon].label.toLocaleLowerCase("it")} nella prossima previsione disponibile.`;
+  return `${result}\n\n🌦️ SITUAZIONE METEO GENERALE\n${generalBody}`;
 }
