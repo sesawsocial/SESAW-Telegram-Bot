@@ -491,9 +491,9 @@ function createBot(token: string) {
       }
       const phenomenon = detectWeatherPhenomenon(argument);
       const location = argument
-        .replace(/\\b(?:dove|sta|stai|posso|vedere|previsioni|meteo|neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|pioggia debole|pioggia leggera|rovesci|acquazzoni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|ventoso|raffiche|gelo|gelate|ghiaccio)\\b/gi, " ")
-        .replace(/^(?:in|nel|nella|nello|a|ad|per)\\s+/i, "")
-        .replace(/\\s+/g, " ").trim();
+        .replace(/\b(?:dove|sta|stai|posso|vedere|previsioni|meteo|neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|pioggia debole|pioggia leggera|rovesci|acquazzoni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|ventoso|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
+        .replace(/^(?:in|nel|nella|nello|a|ad|per)\s+/i, "")
+        .replace(/\s+/g, " ").trim();
       const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
       if (!scope) { await ctx.reply(await unknownTerritoryReply(location)); return; }
       const weatherScope = scope.kind === "province" ? { kind: "province" as const, code: scope.code }
