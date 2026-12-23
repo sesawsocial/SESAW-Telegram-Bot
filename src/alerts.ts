@@ -230,7 +230,7 @@ export async function buildAlertSummary(scope: AlertScope): Promise<string> {
   });
   const scopedLevel = highestLevel(scopedZones.map(getZoneLevel));
   const documentLevel = normalizeLevel(document.alert_level) ?? "green";
-  const overallLevel = highestLevel([documentLevel, ...scopedZones.map(getZoneLevel)]);
+  const overallLevel = scope.kind === "all" ? highestLevel([documentLevel, ...scopedZones.map(getZoneLevel)]) : scopedLevel;
 
   const lines = [
     `🚨 ALLERTE METEO — ${title}`,
