@@ -1,5 +1,6 @@
 import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
 import { findMunicipalityAtCoordinates, findMunicipalitySuggestions, getAdjacentMunicipalities, getMunicipalitiesInUnion, getUnionNameByIndex, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode, resolveUnion } from "./territory";
+import { buildWeatherSummary } from "./weather";
 
 interface Env {
   TELEGRAM_BOT_TOKEN: string;
@@ -51,7 +52,7 @@ const RESULTS_PER_PAGE = 8;
 
 let trafficCache: { data: TrafficDocument; expiresAt: number } | null = null;
 let trafficLoadPromise: Promise<TrafficDocument> | null = null;
-let pendingLocationModes = new Map<number, "traffic" | "closures">();
+let pendingLocationModes = new Map<number, "traffic" | "closures" | "weather">();
 
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, {
@@ -415,7 +416,7 @@ function createBot(token: string) {
   bot.command("start", async (ctx) => {
     await ctx.reply(
       "Benvenuto nel bot Telegram SESAW!\n\n" +
-      "Il collegamento è attivo. Puoi già consultare le chiusure stradali attualmente valide in Emilia-Romagna con /chiusure.\n\n" +
+      "Il collegamento è attivo. Puoi consultare la viabilità, le chiusure stradali e le previsioni meteo dei Comuni con i comandi disponibili.\n\n" +
       "Usa /help per vedere i comandi disponibili."
     );
   });
@@ -438,8 +439,11 @@ function createBot(token: string) {
       "• Viabilità nella provincia di Modena\n" +
       "• Lavori in corso a Bologna\n" +
       "• Chiusure nell'Unione Terre di Castelli\n\n" +
-      "🌦 METEO E ALLERTE\n" +
-      "Le consultazioni meteo saranno disponibili prossimamente.\n\n" +
+      "🌦 METEO\n" +
+      "/meteo — Condizioni meteo per Comune, Provincia o Unione\n" +
+      "Esempi: /meteo Vignola, /meteo Provincia Modena, /meteo vicino a me\n\n" +
+      "🚨 ALLERTE\n" +
+      "Consultazione delle allerte ufficiali in fase di sviluppo.\n\n" +
       "Scrivi /aiuto in qualsiasi momento per rivedere queste istruzioni."
     );
   });
@@ -471,6 +475,32 @@ function createBot(token: string) {
     }
   });
 
+  bot.command("meteo", async (ctx) => {
+    try {
+      const argument = String(ctx.match ?? "").trim();
+      if (/^vicino a me$/i.test(argument)) {
+        pendingLocationModes.set(ctx.chat.id, "weather");
+        if (ctx.chat.type !== "private") {
+          await ctx.reply("Per condividere la posizione, apri una chat privata con SESAW e ripeti /meteo vicino a me.");
+          return;
+        }
+        await ctx.reply("Condividi la posizione attuale: la userò solo per individuare il tuo Comune e consultare le relative previsioni. Non viene salvata.", {
+          reply_markup: new Keyboard().requestLocation("📍 Condividi la posizione").resized().oneTime()
+        });
+        return;
+      }
+      const scope = argument ? await resolveTrafficScope(argument) : { kind: "all" as const };
+      if (!scope) { await ctx.reply(await unknownTerritoryReply(argument)); return; }
+      const weatherScope = scope.kind === "province" ? { kind: "province" as const, code: scope.code }
+        : scope.kind === "municipality" ? { kind: "municipality" as const, municipality: scope.municipality }
+        : scope.kind === "union" ? { kind: "union" as const, unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" }
+        : { kind: "all" as const };
+      await ctx.reply(await buildWeatherSummary(weatherScope));
+    } catch (error) {
+      console.error("Errore consultazione meteo SESAW:", error);
+      await ctx.reply("Non riesco a leggere in questo momento le previsioni meteo SESAW. Riprova tra qualche minuto.");
+    }
+  });
   bot.command("chiusure", async (ctx) => {
     try {
       const argument=String(ctx.match??"").trim();
@@ -516,6 +546,17 @@ function createBot(token: string) {
     const text = ctx.message.text.trim();
     if (!text || text.startsWith("/")) return next();
     try {
+      if (/^(?:il\s+)?meteo\b/i.test(text)) {
+        const location = text.replace(/^(?:il\s+)?meteo\s*/i, "").replace(/^(?:a|ad|in|per)\s+/i, "").trim();
+        const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
+        if (!scope) { await ctx.reply(await unknownTerritoryReply(location)); return; }
+        const weatherScope = scope.kind === "province" ? { kind: "province" as const, code: scope.code }
+          : scope.kind === "municipality" ? { kind: "municipality" as const, municipality: scope.municipality }
+          : scope.kind === "union" ? { kind: "union" as const, unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" }
+          : { kind: "all" as const };
+        await ctx.reply(await buildWeatherSummary(weatherScope));
+        return;
+      }
       const parsed = await parseNaturalTrafficRequest(text);
       if (!parsed) {
         await ctx.reply("Posso aiutarti con la viabilità e le chiusure stradali. Prova «Traffico a Vignola» oppure scrivi /aiuto per vedere le possibilità.");
@@ -541,10 +582,15 @@ function createBot(token: string) {
         await ctx.reply("Non riesco a individuare un comune dell'Emilia-Romagna in questa posizione. Puoi usare /chiusure seguito dal nome di un comune o di una provincia.",{reply_markup:new Keyboard().remove()});
         return;
       }
-      const data=await getPublicTrafficData();
       const scope:ClosureScope={kind:"municipality",municipality,includeNeighbors:true};
       const mode = pendingLocationModes.get(ctx.chat.id) ?? "closures";
       pendingLocationModes.delete(ctx.chat.id);
+      if (mode === "weather") {
+        const result = await buildWeatherSummary({ kind: "municipality", municipality });
+        await ctx.reply(`📍 Posizione individuata: ${municipality}.\n\n${result}`, { reply_markup: new Keyboard().remove() });
+        return;
+      }
+      const data=await getPublicTrafficData();
       if (mode === "traffic") {
         const result = await buildTrafficList(data,1,encodeScope(scope));
         await ctx.reply(`📍 Posizione individuata: ${municipality}. Sono incluse anche le segnalazioni dei comuni confinanti.\n\n${result.text}`,{reply_markup:result.keyboard});
