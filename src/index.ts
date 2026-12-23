@@ -392,6 +392,7 @@ async function parseNaturalTrafficRequest(value: string): Promise<{ scope: Closu
 
   const locationText = cleaned
     .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono)\s+/i, "")
+          .replace(/^(?:il |la |le |lo )?(?:previsioni meteo|previsioni|meteo)\s*(?:di|del|della)?\s*/i, "")
     .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti)\s*/i, "")
     .replace(/^(?:nel comune di|comune di)\s+/i, "")
     .replace(/^nell['’]unione(?: dei comuni)?\s+/i, "Unione ")
