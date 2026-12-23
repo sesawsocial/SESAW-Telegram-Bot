@@ -68,8 +68,8 @@ function expandFollowUpMessage(chatId: number, message: string): string {
     conversationContexts.delete(chatId);
     return message;
   }
-  const followUp = message.replace(/[?!.,;:]+/g, " ").replace(/\\s+/g, " ").trim();
-  const match = followUp.match(/^(?:(?:e|ma)\\s+)?(?:(?:invece|anche)\\s+)?(?:(?:a|ad|in|per)\\s+|nel\\s+comune\\s+di\\s+|nella\\s+provincia\\s+di\\s+)?(.+)$/i);
+  const followUp = message.replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
+  const match = followUp.match(/^(?:(?:e|ma)\s+)?(?:(?:invece|anche)\s+)?(?:(?:a|ad|in|per)\s+|nel\s+comune\s+di\s+|nella\s+provincia\s+di\s+)?(.+)$/i);
   if (!match) return message;
   const location = match[1].trim();
   if (!location || /^(?:domani|oggi|dopodomani|ora|adesso|grazie|ok)$/i.test(location)) return message;
@@ -435,7 +435,7 @@ async function parseNaturalTrafficRequest(value: string): Promise<{ scope: Closu
   const locationText = cleaned
     .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|ci sono|c'è|come va|com'è|qual è|quali sono|come sono)\s+/i, "")
           .replace(/^(?:il |la |le |lo )?(?:previsioni meteo|previsioni|meteo)\s*(?:di|del|della)?\s*/i, "")
-    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|strade|condizioni delle strade|chiusure|chiusura|lavori in corso|cantieri|limitazioni di corsia|incidenti|code|rallentamenti)\s*/i, "")
+    .replace(/^(?:il |la |le |lo )?(?:traffico|viabilità|viabilita|situazioni stradali|situazione stradale|strade|condizioni delle strade|chiusure|chiusura|lavori|lavori in corso|cantiere|cantieri|limitazioni di corsia|incidenti|code|rallentamenti)\s*/i, "")
     .replace(/^(?:nel comune di|comune di)\s+/i, "")
     .replace(/^nell['’]unione(?: dei comuni)?\s+/i, "Unione ")
     .replace(/^in unione\s+/i, "Unione ")
