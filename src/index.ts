@@ -546,9 +546,25 @@ function createBot(token: string) {
     const text = ctx.message.text.trim();
     if (!text || text.startsWith("/")) return next();
     try {
-      if (/^(?:il\s+)?meteo\b/i.test(text)) {
-        const location = text.replace(/^(?:il\s+)?meteo\s*/i, "").replace(/^(?:a|ad|in|per)\s+/i, "").trim();
-        const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
+      const lowerText = text.toLocaleLowerCase("it");
+      const weatherIntent = /\b(meteo|che tempo|tempo fa|tempo farà|tempo fara|piover|piove|piogg|nevic|neve|tempor|vento|temperature|fa caldo|fa freddo|dove sta piovendo|dove piove|dove nevica)\b/i.test(lowerText);
+      if (weatherIntent) {
+        let location = text
+          .replace(/[?!.,;:]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|vorrei sapere|sai dirmi)\s+/i, "")
+          .replace(/^(?:che tempo (?:fa|farà|fara)|com'è il tempo|come sarà il tempo|come sara il tempo|dove sta piovendo|dove piove|dove nevica|pioverà|piovera|piover|piove|nevica|il meteo|meteo|previsioni meteo|previsioni|temperature|vento)\s*/i, "")
+          .replace(/^(?:nel comune di|comune di)\s+/i, "")
+          .replace(/^nell['’]unione(?: dei comuni)?\s+/i, "Unione ")
+          .replace(/^in unione\s+/i, "Unione ")
+          .replace(/^(?:nella|nello|nel|in)\s+/i, "")
+          .replace(/^(?:a|ad|per)\s+/i, "")
+          .trim();
+        // La regione intera e le richieste senza località usano il riepilogo regionale.
+        const scope = !location || /^(?:emilia[- ]?romagna|tutta la regione|in tutta la regione)$/i.test(location)
+          ? { kind: "all" as const }
+          : await resolveTrafficScope(location);
         if (!scope) { await ctx.reply(await unknownTerritoryReply(location)); return; }
         const weatherScope = scope.kind === "province" ? { kind: "province" as const, code: scope.code }
           : scope.kind === "municipality" ? { kind: "municipality" as const, municipality: scope.municipality }
