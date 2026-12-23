@@ -319,3 +319,25 @@ export async function getMunicipalitiesInUnion(unionName: string): Promise<strin
     .filter((item) => normalizeMunicipalityName(item.unione ?? "") === target)
     .map((item) => item.municipality_name);
 }
+
+
+/** Suggerisce comuni dal territorio pubblico quando l'utente scrive un nome incompleto. */
+export async function findMunicipalitySuggestions(value: string): Promise<string[]> {
+  const query = normalizeMunicipalityName(value);
+  if (!query) return [];
+  const data = await getPublicTerritory();
+  const names = [...new Set(data.municipalities.map((item) => item.municipality_name))];
+  const normalizedNames = names.map((name) => ({
+    name,
+    normalized: normalizeMunicipalityName(name)
+  }));
+  const startsWith = normalizedNames
+    .filter((item) => item.normalized.startsWith(query))
+    .sort((a, b) => a.name.localeCompare(b.name, "it"));
+  const matches = startsWith.length
+    ? startsWith
+    : normalizedNames
+        .filter((item) => item.normalized.split(" ").some((part) => part.startsWith(query)))
+        .sort((a, b) => a.name.localeCompare(b.name, "it"));
+  return matches.slice(0, 5).map((item) => item.name);
+}
