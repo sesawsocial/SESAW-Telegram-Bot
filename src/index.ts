@@ -239,7 +239,7 @@ function formatClosure(incident: TrafficIncident, index: number): string {
     .join(" → ");
 
   return [
-    `${index}. ${getClosureDescription(incident)}`,
+    `${index}. ℹ️ ${getClosureDescription(incident)}`,
     `📍 ${getClosurePlace(incident)}`,
     roads ? `🛣 ${roads}` : null,
     route ? `Tratto: ${route}` : null,
@@ -331,7 +331,7 @@ async function buildClosureList(data:TrafficDocument,page:number,scopeKey="a"):P
   const pageItems=closures.slice(startIndex,startIndex+RESULTS_PER_PAGE);
   const keyboard=new InlineKeyboard();
   pageItems.forEach((incident,index)=>{
-    const label=`${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
+    const label=`ℹ️ ${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
     keyboard.url(label.slice(0,60),`${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).text("ℹ️ Info",`incidentinfo:${incident.id}`).row();
   });
   if(safePage>1) keyboard.text("← Precedente",`page:${safePage-1}:${scopeKey}`);
@@ -372,7 +372,7 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
   const categoryLabel = category==="all" ? "TUTTE LE SITUAZIONI" : (TRAFFIC_CATEGORY_LABELS[category] ?? category.toUpperCase());
   const heading = `🚗 VIABILITÀ — ${categoryLabel}\n${await scopeHeading(scope)}\nSegnalazioni attive: ${incidents.length}\nPagina ${safePage}/${totalPages}\n\n`;
   const body = pageItems.map((x,i) => [
-    `${startIndex+i+1}. ${getClosureDescription(x)}`,
+    `ℹ️ ${startIndex+i+1}. ${getClosureDescription(x)}`,
     `📍 ${getClosurePlace(x)}`,
     x.road_numbers?.filter(Boolean).length ? `🛣 ${x.road_numbers.filter(Boolean).join(", ")}` : null,
     [x.location_from,x.location_to].filter(Boolean).length ? `Tratto: ${[x.location_from,x.location_to].filter(Boolean).join(" → ")}` : null,
