@@ -25,6 +25,9 @@ interface TrafficIncident {
   road_numbers?: string[] | null;
   municipality_name?: string | null;
   province_code?: string | null;
+  traffic_event_type_category?: string | null;
+  notes?: string | null;
+  source_url?: string | null;
 }
 
 interface TrafficDocument {
@@ -173,6 +176,11 @@ function isCurrentlyValid(incident: TrafficIncident, now: number): boolean {
 
 /** Stessa classificazione di fallback già presente nella pagina Viabilità SESAW. */
 function getTrafficCategory(incident: TrafficIncident): string {
+  const explicitCategory = incident.traffic_event_type_category?.trim().toLowerCase();
+  if (explicitCategory === "incidenti") return "imprevisti";
+  if (["chiusure", "lavori", "corsie", "traffico", "imprevisti", "altro"].includes(explicitCategory ?? "")) {
+    return explicitCategory as string;
+  }
   const code = incident.event_code;
   if ([24, 25, 401].includes(code ?? -1)) return "chiusure";
   if ([701, 703].includes(code ?? -1)) return "lavori";
@@ -250,8 +258,13 @@ function formatClosureDetails(incident: TrafficIncident): string {
       ? incident.event_description
       : null;
 
+  const category = getTrafficCategory(incident);
+  const categoryEmoji: Record<string, string> = {
+    chiusure: "⛔", lavori: "🚧", corsie: "🚦", traffico: "🚗",
+    imprevisti: "⚠️", altro: "ℹ️"
+  };
   return [
-    `⛔ ${description}`,
+    `${categoryEmoji[category] ?? "🚗"} ${description}`,
     "",
     `📍 Comune: ${getClosurePlace(incident)}`,
     roads ? `🛣 Strada: ${roads}` : null,
@@ -259,7 +272,9 @@ function formatClosureDetails(incident: TrafficIncident): string {
     originalDescription ? `Descrizione originale: ${originalDescription}` : null,
     `🕒 Inizio: ${formatItalianDate(incident.start_time)}`,
     incident.end_time ? `🏁 Fine prevista: ${formatItalianDate(incident.end_time)}` : "🏁 Fine prevista: non indicata",
+    incident.notes ? `ℹ️ Note: ${incident.notes.slice(0, 2500)}${incident.notes.length > 2500 ? "…" : ""}` : null,
     incident.source ? `Fonte: ${incident.source}` : null,
+    incident.source_url ? `Fonte verificata: ${incident.source_url}` : null,
     `ID segnalazione SESAW: ${incident.id}`,
     "",
     "Informazioni automatiche: verificare sempre la segnaletica e le comunicazioni degli enti competenti."
@@ -317,7 +332,7 @@ async function buildClosureList(data:TrafficDocument,page:number,scopeKey="a"):P
   const keyboard=new InlineKeyboard();
   pageItems.forEach((incident,index)=>{
     const label=`${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
-    keyboard.url(label.slice(0,60),`${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).row();
+    keyboard.url(label.slice(0,60),`${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).text("ℹ️ Info",`incidentinfo:${incident.id}`).row();
   });
   if(safePage>1) keyboard.text("← Precedente",`page:${safePage-1}:${scopeKey}`);
   if(safePage<totalPages) keyboard.text("Successiva →",`page:${safePage+1}:${scopeKey}`);
@@ -350,7 +365,7 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
   const keyboard = new InlineKeyboard();
   pageItems.forEach((incident,index) => {
     const label = `${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
-    keyboard.url(label.slice(0,60), `${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).row();
+    keyboard.url(label.slice(0,60), `${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).text("ℹ️ Info",`incidentinfo:${incident.id}`).row();
   });
   if(safePage>1) keyboard.text("← Precedente",`trafficpage:${safePage-1}:${scopeKey}:${category}`);
   if(safePage<totalPages) keyboard.text("Successiva →",`trafficpage:${safePage+1}:${scopeKey}:${category}`);
@@ -749,6 +764,23 @@ function createBot(token: string) {
     } catch(error) {
       console.error("Errore elaborazione posizione SESAW:",error);
       await ctx.reply("Non riesco a elaborare la posizione. Riprova oppure indica direttamente il comune con /chiusure.",{reply_markup:new Keyboard().remove()});
+    }
+  });
+
+  bot.callbackQuery(/^incidentinfo:(-?\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    try {
+      const id = Number.parseInt(ctx.match[1], 10);
+      const data = await getPublicTrafficData();
+      const incident = data.incidents.find((item) => item.id === id);
+      if (!incident) {
+        await ctx.reply("Questa segnalazione non è più presente nei dati pubblici SESAW.");
+        return;
+      }
+      await ctx.reply(formatClosureDetails(incident));
+    } catch (error) {
+      console.error("Errore apertura dettagli segnalazione SESAW:", error);
+      await ctx.reply("Non riesco a recuperare i dettagli della segnalazione. Riprova tra poco.");
     }
   });
 
