@@ -264,7 +264,7 @@ function formatClosureDetails(incident: TrafficIncident): string {
     imprevisti: "⚠️", altro: "ℹ️"
   };
   return [
-    `${categoryEmoji[category] ?? "🚗"} ${description}`,
+    `ℹ️ ${categoryEmoji[category] ?? "🚗"} ${description}`,
     "",
     `📍 Comune: ${getClosurePlace(incident)}`,
     roads ? `🛣 Strada: ${roads}` : null,
