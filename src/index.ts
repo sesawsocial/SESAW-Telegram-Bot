@@ -364,7 +364,7 @@ async function buildTrafficList(data: TrafficDocument, page: number, scopeKey = 
   const pageItems = incidents.slice(startIndex,startIndex+RESULTS_PER_PAGE);
   const keyboard = new InlineKeyboard();
   pageItems.forEach((incident,index) => {
-    const label = `${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
+    const label = `ℹ️ ${startIndex+index+1}. ${getClosureDescription(incident)} — ${getClosurePlace(incident)}`;
     keyboard.url(label.slice(0,60), `${SESAW_WEB_APP_BASE_URL}/?segnalazione=${encodeURIComponent(String(incident.id))}`).text("ℹ️ Info",`incidentinfo:${incident.id}`).row();
   });
   if(safePage>1) keyboard.text("← Precedente",`trafficpage:${safePage-1}:${scopeKey}:${category}`);
