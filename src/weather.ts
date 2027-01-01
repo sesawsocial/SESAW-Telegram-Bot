@@ -140,6 +140,75 @@ function formatUpdate(value: string | undefined): string {
   }).format(date);
 }
 
+
+function getLocalDateKey(value: string | Date): string {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+  return part("year") + "-" + part("month") + "-" + part("day");
+}
+
+export async function buildWeatherDaySummary(scope: WeatherScope, dayOffset = 1): Promise<string> {
+  const { weather, territory } = await getData();
+  const today = getLocalDateKey(new Date());
+  const [year, month, day] = today.split("-").map(Number);
+  const targetDate = new Date(Date.UTC(year, month - 1, day + dayOffset));
+  const targetKey = targetDate.toISOString().slice(0, 10);
+  const dateLabel = new Intl.DateTimeFormat("it-IT", {
+    timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long"
+  }).format(new Date(targetKey + "T12:00:00Z"));
+
+  const rows = territory.municipalities.filter((item) => {
+    if (scope.kind === "province") return item.province_code.toUpperCase() === scope.code;
+    if (scope.kind === "municipality") return item.municipality_name.toLocaleLowerCase("it") === (scope.municipality ?? "").toLocaleLowerCase("it");
+    if (scope.kind === "union") return (item.unione ?? "").toLocaleLowerCase("it") === (scope.unionName ?? "").toLocaleLowerCase("it");
+    return true;
+  });
+  const title = scope.kind === "province" ? "Provincia di " + (rows[0]?.province_name ?? scope.code)
+    : scope.kind === "municipality" ? scope.municipality ?? "Comune"
+    : scope.kind === "union" ? scope.unionName ?? "Unione"
+    : "Emilia-Romagna";
+  if (!rows.length) return "Non trovo Comuni associati a " + title + " nei dati territoriali SESAW.";
+
+  const weatherById = new Map(weather.municipalities.map((item) => [item.municipality_id, item]));
+  const groups = new Map<string, { label: string; icon: string; places: string[] }>();
+  let withoutForecast = 0;
+  for (const municipality of rows) {
+    const candidates = (weatherById.get(municipality.municipality_id)?.forecasts ?? [])
+      .filter((item) => item.forecast_status === "ok" && Number.isFinite(new Date(item.forecast_time).getTime()))
+      .filter((item) => getLocalDateKey(item.forecast_time) === targetKey);
+    if (!candidates.length) { withoutForecast += 1; continue; }
+    const noon = new Date(targetKey + "T12:00:00+01:00").getTime();
+    const selected = candidates.reduce((best, item) =>
+      Math.abs(new Date(item.forecast_time).getTime() - noon) <
+      Math.abs(new Date(best.forecast_time).getTime() - noon) ? item : best
+    );
+    const category = classifyWeather(selected.weather, selected.icon);
+    if (!groups.has(category.key)) groups.set(category.key, { label: category.label, icon: category.icon, places: [] });
+    groups.get(category.key)!.places.push(municipality.municipality_name + " (" +
+      formatTemperature(selected.temperature) + ", " + formatForecastTime(selected.forecast_time) + ")");
+  }
+
+  if (!groups.size) return "🌦️ PREVISIONI METEO — " + title + "\n" + dateLabel +
+    "\n\nLe previsioni per questa giornata non sono ancora disponibili nei dati SESAW.\n\nDati SESAW aggiornati: " +
+    formatUpdate(weather.generated_at);
+  const lines = ["🌦️ PREVISIONI METEO — " + title, dateLabel,
+    "Previsione indicativa intorno alle ore centrali della giornata:", ""];
+  for (const group of groups.values()) {
+    const places = group.places.sort((a, b) => a.localeCompare(b, "it"));
+    const shown = places.slice(0, scope.kind === "all" ? 12 : 20);
+    lines.push(group.icon + " " + group.label);
+    lines.push(shown.join(" · ") + (places.length > shown.length ? " · e altri " + (places.length - shown.length) : ""));
+    lines.push("");
+  }
+  if (withoutForecast) lines.push("Previsioni non disponibili per " + withoutForecast + " Comuni.");
+  lines.push("Dati SESAW aggiornati: " + formatUpdate(weather.generated_at));
+  lines.push("Riepilogo basato sulla previsione disponibile più vicina alle ore 12:00 locali per ciascun Comune.");
+  return lines.join("\n").trim();
+}
+
 export async function buildWeatherSummary(scope: WeatherScope): Promise<string> {
   const { weather, territory } = await getData();
   const territoryRows = territory.municipalities.filter((item) => {
