@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard, Keyboard, webhookCallback } from "grammy";
 import { findMunicipalityAtCoordinates, findMunicipalitySuggestions, getAdjacentMunicipalities, getMunicipalitiesInUnion, getUnionNameByIndex, normalizeMunicipalityName, resolveMunicipality, resolveProvinceCode, resolveUnion } from "./territory";
-import { buildWeatherPhenomenonSummary, buildWeatherSummary, detectRainIntensity, detectWeatherPhenomenon } from "./weather";
+import { buildWeatherDaySummary, buildWeatherPhenomenonSummary, buildWeatherSummary, detectRainIntensity, detectWeatherPhenomenon } from "./weather";
 import { buildAlertSummary, type AlertScope } from "./alerts";
 
 interface Env {
@@ -428,6 +428,38 @@ async function toAlertScope(scope: ClosureScope): Promise<AlertScope> {
   return { kind: "all" };
 }
 
+async function buildMunicipalityOverview(municipality: string): Promise<string> {
+  const scope: ClosureScope = { kind: "municipality", municipality, includeNeighbors: false };
+  const traffic = await getPublicTrafficData();
+  const incidents = await filterClosuresByScope(
+    traffic.incidents.filter((item) => isInEmiliaRomagna(item) && isCurrentlyValid(item, Date.now())),
+    scope
+  );
+  const categories = [
+    ["chiusure", "Chiusure"], ["lavori", "Lavori in corso"],
+    ["corsie", "Limitazioni"], ["traffico", "Traffico e rallentamenti"],
+    ["imprevisti", "Imprevisti stradali"], ["altro", "Altre situazioni"]
+  ] as const;
+  const lines = ["📍 QUADRO GENERALE — " + municipality, "", "🚗 VIABILITÀ"];
+  if (!incidents.length) lines.push("Nessuna segnalazione stradale attiva.");
+  else {
+    lines.push("Segnalazioni attive: " + incidents.length);
+    for (const [key, label] of categories) {
+      const count = incidents.filter((item) => getTrafficCategory(item) === key).length;
+      if (count) lines.push("• " + label + ": " + count);
+    }
+  }
+  const weatherScope = { kind: "municipality" as const, municipality };
+  const [weatherSummary, alertSummary] = await Promise.all([
+    buildWeatherSummary(weatherScope),
+    buildAlertSummary({ kind: "municipality", municipality })
+  ]);
+  lines.push("", weatherSummary, "", alertSummary);
+  lines.push("", "Dati viabilità SESAW aggiornati: " + formatItalianDate(traffic.generated_at));
+  return lines.join("\n");
+}
+
+
 async function unknownTerritoryReply(value: string): Promise<string> {
   const suggestions = await findMunicipalitySuggestions(value);
   if (suggestions.length) {
@@ -650,6 +682,14 @@ function createBot(token: string) {
         return;
       }
 
+      const bareMunicipalityText = text.replace(/[?!.,;:]+$/g, "").trim();
+      const bareMunicipality = await resolveMunicipality(bareMunicipalityText);
+      if (bareMunicipality) {
+        await ctx.reply(await buildMunicipalityOverview(bareMunicipality.name));
+        rememberConversation(ctx.chat.id, "Quadro generale");
+        return;
+      }
+
       const alertIntent = /\b(allerta|allerte|allertamento)\b/i.test(lowerText);
       if (alertIntent) {
         const location = text
@@ -672,6 +712,7 @@ function createBot(token: string) {
         return;
       }
 
+      const asksTomorrow = /\bdomani\b/i.test(text);
       const weatherIntent = /\b(meteo|previsioni|che tempo|tempo fa|tempo farà|tempo fara|piover|piove|piogg|piovigg|rovesci|acquazz|precipitaz|nevic|neve|nevischio|tempor|fulmin|nebbia|foschia|vento|raffich|gelo|gelate|temperature|fa caldo|fa freddo|dove)\b/i.test(lowerText);
       if (weatherIntent) {
         let location = text
@@ -689,6 +730,7 @@ function createBot(token: string) {
           .replace(/^(?:dove|in quali comuni|quali comuni)\s+/i, "")
           .replace(/\b(?:c'è|ce|ci sono|si verifica|si verificano)\b/gi, " ")
           .replace(/\b(?:neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|piovendo|pioviggine|debole|leggera|moderata|forte|rovesci|acquazzoni|precipitazioni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
+          .replace(/\b(?:domani|oggi|dopodomani)\b/gi, " ")
           .replace(/^(?:nella|nello|nel|in|a|ad|per|di)\s+/i, "")
           .replace(/\s+/g, " ")
           .trim();
@@ -703,11 +745,12 @@ function createBot(token: string) {
           : scope.kind === "union" ? { kind: "union" as const, unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" }
           : { kind: "all" as const };
         const phenomenon = detectWeatherPhenomenon(text);
-        const reply = phenomenon
-          ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(text))
-          : await buildWeatherSummary(weatherScope);
+        const reply = asksTomorrow
+          ? await buildWeatherDaySummary(weatherScope, 1)
+          : phenomenon
+            ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(text))
+            : await buildWeatherSummary(weatherScope);
         await ctx.reply(reply);
-        const phenomenon = detectWeatherPhenomenon(text);
         const weatherPrefix: Record<string, string> = {
           snow: "Neve", rain: "Pioggia", storm: "Temporali",
           fog: "Nebbia", wind: "Vento", frost: "Gelo"
@@ -721,7 +764,7 @@ function createBot(token: string) {
       }
       const parsed = await parseNaturalTrafficRequest(text);
       if (!parsed) {
-        await ctx.reply("Posso aiutarti con la viabilità e le chiusure stradali. Prova «Traffico a Vignola» oppure scrivi /aiuto per vedere le possibilità.");
+        await ctx.reply("Scrivi il nome di un Comune per il quadro generale, oppure chiedimi viabilità, meteo, previsioni di domani o allerte. Scrivi /aiuto per gli esempi.");
         return;
       }
       if (!parsed.scope) {
