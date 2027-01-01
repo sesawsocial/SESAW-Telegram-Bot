@@ -530,11 +530,13 @@ function createBot(token: string) {
     "• Chiusure nell'Unione Terre di Castelli\n\n" +
     "🌦 METEO\n" +
     "/meteo — Condizioni meteo per Comune, Provincia o Unione\n" +
-    "Esempi: /meteo Vignola, /meteo Provincia Modena, /meteo vicino a me\n\n" +
+    "Esempi: /meteo Vignola, /meteo Provincia Modena, /meteo vicino a me\n" +
+    "• Meteo domani oppure /meteo domani Bologna\n\n" +
     "🚨 ALLERTE\n" +
     "/allerte — Allerte meteo ufficiali per Regione, Provincia, Comune o Unione\n" +
     "Esempi: /allerte, /allerte Bologna, /allerte Provincia Modena\n" +
     "Puoi anche chiedere: «Ci sono allerte a Bologna?».\n\n" +
+    "Puoi anche scrivere direttamente il nome di un Comune per ricevere il quadro generale.\n\n" +
     "Scrivi /comandi in qualsiasi momento per rivedere queste istruzioni.";
 
   bot.command(["help", "aiuto", "comandi"], async (ctx) => {
