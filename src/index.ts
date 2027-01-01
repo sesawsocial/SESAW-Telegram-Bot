@@ -64,7 +64,7 @@ type ConversationContext = { prefix: string; updatedAt: number };
 const conversationContexts = new Map<number, ConversationContext>();
 const CONVERSATION_CONTEXT_TTL_MS = 2 * 60 * 60 * 1000;
 
-function expandFollowUpMessage(chatId: number, message: string): string {
+async function expandFollowUpMessage(chatId: number, message: string): Promise<string> {
   const context = conversationContexts.get(chatId);
   if (!context) return message;
   if (Date.now() - context.updatedAt > CONVERSATION_CONTEXT_TTL_MS) {
@@ -73,10 +73,18 @@ function expandFollowUpMessage(chatId: number, message: string): string {
   }
   const followUp = message.replace(/[?!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
   const match = followUp.match(/^(?:(?:e|ma)\s+)?(?:(?:invece|anche)\s+)?(?:(?:a|ad|in|per)\s+|(?:nel|nella|nello)\s+comune\s+di\s+|(?:la\s+)?provincia\s+di\s+|(?:nella|in)\s+provincia\s+di\s+)(.+)$/i);
-  if (!match) return message;
-  const location = match[1].trim();
-  if (!location || /^(?:domani|oggi|dopodomani|ora|adesso|grazie|ok)$/i.test(location)) return message;
-  return `${context.prefix} ${location}`;
+  if (match) {
+    const location = match[1].trim();
+    if (location && !/^(?:domani|oggi|dopodomani|ora|adesso|grazie|ok)$/i.test(location)) {
+      return `${context.prefix} ${location}`;
+    }
+  }
+  if (context.prefix === "Allerte domani" && followUp &&
+      !/^(?:ciao|salve|buongiorno|buonasera|grazie|ok|si|sì|no|aiuto)$/i.test(followUp)) {
+    const scope = await resolveTrafficScope(followUp);
+    if (scope) return `Allerte domani ${followUp}`;
+  }
+  return message;
 }
 
 function rememberConversation(chatId: number, prefix: string): void {
@@ -546,12 +554,14 @@ function createBot(token: string) {
   bot.command(["allerte", "allerta"], async (ctx) => {
     try {
       const argument = String(ctx.match ?? "").trim();
-      const scope = argument ? await resolveTrafficScope(argument) : { kind: "all" as const };
+      const asksTomorrow = /\bdomani\b/i.test(argument);
+      const location = argument.replace(/\b(?:domani|oggi|dopodomani)\b/gi, " ").replace(/\s+/g, " ").trim();
+      const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
       if (!scope) {
         await ctx.reply(await unknownTerritoryReply(argument));
         return;
       }
-      await ctx.reply(await buildAlertSummary(await toAlertScope(scope)));
+      await ctx.reply(await buildAlertSummary(await toAlertScope(scope), asksTomorrow ? 1 : 0));
     } catch (error) {
       console.error("Errore consultazione allerte SESAW:", error);
       await ctx.reply("Non riesco a leggere in questo momento le allerte pubbliche SESAW. Riprova tra qualche minuto.");
@@ -668,7 +678,7 @@ function createBot(token: string) {
     const originalText = ctx.message.text.trim();
     if (!originalText || originalText.startsWith("/")) return next();
     try {
-      const text = expandFollowUpMessage(ctx.chat.id, originalText);
+      const text = await expandFollowUpMessage(ctx.chat.id, originalText);
       const lowerText = text.toLocaleLowerCase("it");
       const helpIntent = /^(?:comandi(?: disponibili)?|quali sono i comandi|cosa puoi fare|che cosa puoi fare|cosa sai fare|che cosa sai fare|aiuto|mi puoi aiutare)[?!.,\s]*$/i.test(lowerText);
       if (helpIntent) {
@@ -698,13 +708,16 @@ function createBot(token: string) {
 
       const alertIntent = /\b(allerta|allerte|allertamento)\b/i.test(lowerText);
       if (alertIntent) {
+        const asksTomorrow = /\bdomani\b/i.test(text);
         const location = text
           .replace(/[?!.,;:]+/g, " ")
           .replace(/\s+/g, " ")
           .trim()
           .replace(/^(?:per favore\s+)?(?:mi dici|dimmi|mostrami|fammi vedere|vorrei sapere|sai dirmi|ci sono|c'è|ci sono delle|quali sono)\s+/i, "")
           .replace(/^(?:le\s+)?allerte?(?:\s+meteo)?\s*/i, "")
+          .replace(/\b(?:domani|oggi|dopodomani)\b/gi, " ")
           .replace(/^(?:nella|nello|nel|in|a|ad|per)\s+/i, "")
+          .replace(/\s+/g, " ")
           .trim();
         const scope = !location || /^(?:emilia[- ]?romagna|tutta la regione|regione)$/i.test(location)
           ? { kind: "all" as const }
@@ -713,8 +726,8 @@ function createBot(token: string) {
           await ctx.reply(await unknownTerritoryReply(location));
           return;
         }
-        await ctx.reply(await buildAlertSummary(await toAlertScope(scope)));
-        rememberConversation(ctx.chat.id, "Allerte");
+        await ctx.reply(await buildAlertSummary(await toAlertScope(scope), asksTomorrow ? 1 : 0));
+        rememberConversation(ctx.chat.id, asksTomorrow ? "Allerte domani" : "Allerte");
         return;
       }
 
