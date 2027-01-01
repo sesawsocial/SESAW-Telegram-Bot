@@ -172,6 +172,35 @@ function getZonePhenomena(zone: PublicAlertZone): Array<{ name: string; level: s
     .filter((item) => item.level !== "green");
 }
 
+
+function localDateKey(value: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date(value));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return get("year") + "-" + get("month") + "-" + get("day");
+}
+
+function selectAlertForDay(documents: PublicAlertDocument[], dayOffset: number): PublicAlertDocument | null {
+  const today = localDateKey(Date.now());
+  const [year, month, day] = today.split("-").map(Number);
+  const target = new Date(Date.UTC(year, month - 1, day + dayOffset)).toISOString().slice(0, 10);
+  return documents
+    .filter((document) => {
+      if (document.tipo_documento !== "ALLERTA") return false;
+      const start = timestamp(document.valid_from);
+      const end = timestamp(document.valid_to);
+      if (start === null) return false;
+      const startDay = localDateKey(start);
+      const endDay = end === null ? null : localDateKey(end);
+      return startDay <= target && (endDay === null || endDay >= target);
+    })
+    .sort((a, b) =>
+      (timestamp(b.valid_from) ?? 0) - (timestamp(a.valid_from) ?? 0) ||
+      (b.id ?? 0) - (a.id ?? 0)
+    )[0] ?? null;
+}
+
 function selectCurrentAlert(documents: PublicAlertDocument[], now: number): PublicAlertDocument | null {
   // La mappa territoriale SESAW usa l'ultima ALLERTA valida: una nuova
   // emissione sostituisce la precedente anche quando valid_to è null.
@@ -205,15 +234,18 @@ function selectMunicipalities(rows: TerritoryMunicipality[], scope: AlertScope):
   return rows;
 }
 
-export async function buildAlertSummary(scope: AlertScope): Promise<string> {
+export async function buildAlertSummary(scope: AlertScope, dayOffset = 0): Promise<string> {
   const { alerts, territory } = await getData();
   const rows = selectMunicipalities(territory.municipalities, scope);
   const title = scopeTitle(scope, rows);
   if (!rows.length) return `Non trovo Comuni associati a ${title} nei dati territoriali SESAW.`;
 
   const now = Date.now();
-  const document = selectCurrentAlert(alerts.documents, now);
-  if (!document) return `🚨 ALLERTE — ${title}\n\nAl momento non risulta un documento ALLERTA valido nei dati pubblici SESAW.\n\nDati SESAW aggiornati: ${formatDate(alerts.generated_at)}`;
+  const document = dayOffset === 0 ? selectCurrentAlert(alerts.documents, now) : selectAlertForDay(alerts.documents, dayOffset);
+  if (!document) {
+    const period = dayOffset === 1 ? "per domani" : "per la data richiesta";
+    return `🚨 ALLERTE — ${title}\n\nNon risulta un documento ALLERTA valido ${period} nei dati pubblici SESAW.\n\nDati SESAW aggiornati: ${formatDate(alerts.generated_at)}`;
+  }
 
   const zonesByCode = new Map<string, PublicAlertZone>((document.zones ?? []).map((zone) => [zone.zone_code.trim().toUpperCase(), zone] as const));
   const scopedZones = [...new Set(rows.map((item) => item.alert_zone.trim().toUpperCase()))]
@@ -235,6 +267,7 @@ export async function buildAlertSummary(scope: AlertScope): Promise<string> {
   const lines = [
     `🚨 ALLERTE METEO — ${title}`,
     `${LEVEL_ICON[overallLevel]} Livello massimo: ${LEVEL_LABEL[overallLevel]}`,
+    ...(dayOffset === 1 ? ["Situazione prevista per domani."] : []),
     document.title ?? "Bollettino di allerta",
     `Validità dalle: ${formatDate(document.valid_from)}`,
     ""
