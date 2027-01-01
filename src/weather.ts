@@ -180,10 +180,12 @@ export async function buildWeatherDaySummary(scope: WeatherScope, dayOffset = 1)
       .filter((item) => item.forecast_status === "ok" && Number.isFinite(new Date(item.forecast_time).getTime()))
       .filter((item) => getLocalDateKey(item.forecast_time) === targetKey);
     if (!candidates.length) { withoutForecast += 1; continue; }
-    const noon = new Date(targetKey + "T12:00:00+01:00").getTime();
+    const localHour = (value: string) => Number(new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/Rome", hour: "2-digit", hourCycle: "h23"
+    }).format(new Date(value)));
     const selected = candidates.reduce((best, item) =>
-      Math.abs(new Date(item.forecast_time).getTime() - noon) <
-      Math.abs(new Date(best.forecast_time).getTime() - noon) ? item : best
+      Math.abs(localHour(item.forecast_time) - 12) <
+      Math.abs(localHour(best.forecast_time) - 12) ? item : best
     );
     const category = classifyWeather(selected.weather, selected.icon);
     if (!groups.has(category.key)) groups.set(category.key, { label: category.label, icon: category.icon, places: [] });
