@@ -601,7 +601,8 @@ function createBot(token: string) {
       const asksTomorrow = /\bdomani\b/i.test(argument);
       const location = argument
         .replace(/\b(?:dove|sta|stai|posso|vedere|previsioni|meteo|neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|debole|leggera|moderata|forte|rovesci|acquazzoni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|ventoso|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
-        .replace(/\b(?:domani|oggi|dopodomani)\b/gi, " ")\n        .replace(/^(?:in|nel|nella|nello|a|ad|per)\s+/i, "")
+        .replace(/\b(?:domani|oggi|dopodomani)\b/gi, " ")
+        .replace(/^(?:in|nel|nella|nello|a|ad|per)\s+/i, "")
         .replace(/\s+/g, " ").trim();
       const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
       if (!scope) { await ctx.reply(await unknownTerritoryReply(location)); return; }
