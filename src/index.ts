@@ -598,9 +598,10 @@ function createBot(token: string) {
         return;
       }
       const phenomenon = detectWeatherPhenomenon(argument);
+      const asksTomorrow = /\bdomani\b/i.test(argument);
       const location = argument
         .replace(/\b(?:dove|sta|stai|posso|vedere|previsioni|meteo|neve|nevica|nevicare|nevicate|nevischio|pioggia|piove|piovera|debole|leggera|moderata|forte|rovesci|acquazzoni|temporali?|temporalesco|fulmini|nebbia|foschia|vento|ventoso|raffiche|gelo|gelate|ghiaccio)\b/gi, " ")
-        .replace(/^(?:in|nel|nella|nello|a|ad|per)\s+/i, "")
+        .replace(/\b(?:domani|oggi|dopodomani)\b/gi, " ")\n        .replace(/^(?:in|nel|nella|nello|a|ad|per)\s+/i, "")
         .replace(/\s+/g, " ").trim();
       const scope = location ? await resolveTrafficScope(location) : { kind: "all" as const };
       if (!scope) { await ctx.reply(await unknownTerritoryReply(location)); return; }
@@ -608,9 +609,11 @@ function createBot(token: string) {
         : scope.kind === "municipality" ? { kind: "municipality" as const, municipality: scope.municipality }
         : scope.kind === "union" ? { kind: "union" as const, unionName: await getUnionNameByIndex(scope.unionIndex) ?? "" }
         : { kind: "all" as const };
-      const reply = phenomenon
-        ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(argument))
-        : await buildWeatherSummary(weatherScope);
+      const reply = asksTomorrow
+        ? await buildWeatherDaySummary(weatherScope, 1)
+        : phenomenon
+          ? await buildWeatherPhenomenonSummary(weatherScope, phenomenon, detectRainIntensity(argument))
+          : await buildWeatherSummary(weatherScope);
       await ctx.reply(reply);
     } catch (error) {
       console.error("Errore consultazione meteo SESAW:", error);
